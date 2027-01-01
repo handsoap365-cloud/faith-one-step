@@ -1919,3 +1919,53 @@ body.large-text .pw-mark, body.large-text .pc-mark { font-size: 20px; }
 body.large-text .together-time { font-size: 18px; }
 body.large-text .together-count { font-size: 19px; }
 
+
+/* =====================================================================
+   v0.2.3 — 성경 ‘책 · 장 · 절’ 3칸 선택기 (성경 읽기 · 필사 기록 공용)
+     시작: [ 시작 책 ▾ ] [ 시작 장 ▾ ] [ 시작 절 ]
+     끝:   [ 끝 책 ▾ ]   [ 끝 장 ▾ ]   [ 끝 절 ]
+   · 넓은 화면(390px 이상)은 한 줄에 3칸, 좁은 화면(389px 이하)과 큰 글씨
+     모드는 책을 윗줄에 꽉 채워 책 이름이 잘리지 않게 합니다.
+   ===================================================================== */
+.ref3 { display: flex; flex-direction: column; gap: 8px; }
+.ref3-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.75fr) minmax(0, 1fr) minmax(0, 0.85fr);
+  gap: 6px;
+  align-items: center;
+}
+.ref3-tag {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 34px; padding: 6px 6px;
+  border-radius: 10px; background: var(--sky-50); border: 1px solid var(--sky-200);
+  color: var(--sky-700); font-size: 12.5px; font-weight: 800; white-space: nowrap; line-height: 1;
+}
+.ref3-row .form-select, .ref3-row .form-input {
+  min-height: 50px; padding: 10px 24px 10px 10px; font-size: 15.5px; border-radius: 13px;
+}
+.ref3-row .form-select {
+  background-position: right 7px center; background-size: 16px 16px; padding-right: 26px;
+  text-overflow: ellipsis;
+}
+.ref3-row .form-input { padding: 10px 8px; text-align: center; }
+.ref3-verse { -moz-appearance: textfield; appearance: textfield; }
+.ref3-verse::-webkit-outer-spin-button, .ref3-verse::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.ref3-row .ref3-tag { grid-column: 1; }
+
+@media (max-width: 389px) {
+  .ref3-row { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); }
+  .ref3-row .ref3-tag { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
+  .ref3-row .ref3-book { grid-column: 2 / span 2; grid-row: 1; }
+  .ref3-row .ref3-chap { grid-column: 2; grid-row: 2; }
+  .ref3-row .ref3-verse { grid-column: 3; grid-row: 2; }
+  .ref3-row .form-select, .ref3-row .form-input { font-size: 15px; }
+}
+body.large-text .ref3-row { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); }
+body.large-text .ref3-row .ref3-tag { grid-column: 1; grid-row: 1 / span 2; align-self: center; font-size: 14.5px; }
+body.large-text .ref3-row .ref3-book { grid-column: 2 / span 2; grid-row: 1; }
+body.large-text .ref3-row .ref3-chap { grid-column: 2; grid-row: 2; }
+body.large-text .ref3-row .ref3-verse { grid-column: 3; grid-row: 2; }
+body.large-text .ref3-row .form-select, body.large-text .ref3-row .form-input {
+  font-size: 19px; min-height: 58px; padding-left: 12px;
+}
+body.large-text .ref3-row .form-select { padding-right: 30px; background-position: right 9px center; background-size: 18px 18px; }
