@@ -40,7 +40,7 @@
     // 작은 모임 부르는 이름의 기본값 (설정에서 목장 / 구역 / 셀 / 소그룹 중 선택)
     defaultGroupLabel: '목장',
 
-    version: '0.2.1',
+    version: '0.2.2',
     phaseLabel: 'Phase 2',
     demoMode: true,                 // Supabase를 붙이면 false
 
@@ -97,23 +97,7 @@
       '베드로전서', '베드로후서', '요한일서', '요한이서', '요한삼서', '유다서', '요한계시록']
   };
 
-  // 오늘의 한마디 — 성경 구절 인용이 아닌, 이 앱을 위해 새로 쓴 짧은 격려 문장입니다.
-  var ENCOURAGEMENTS = [
-    '오늘도 주님의 평안이 마음 가운데 가득하시길 바랍니다.',
-    '작은 한 걸음도 주님 앞에서는 소중한 길이에요. 오늘도 천천히 함께 걸어요.',
-    '기도는 쉼입니다. 잠시 멈춰 숨을 고르고, 주님을 바라보세요.',
-    '말씀 한 절을 마음에 담아 두면 하루가 달라집니다.',
-    '흔들려도 괜찮아요. 손을 잡아 주시는 주님이 계십니다.',
-    '오늘 하루, 감사할 한 가지를 떠올려 보세요.',
-    '함께 기도하는 사람들이 있습니다. 우리 {grpEun} 오늘도 서로를 기억해요.',
-    '필사는 마음의 속도를 늦추는 일이에요. 오늘은 한 줄이면 충분합니다.',
-    '지치면 쉬어 가세요. 주님은 기다려 주십니다.',
-    '새해의 첫걸음을 주님과 함께 시작해요. 오늘의 한 장이 한 해를 바꿉니다.',
-    '이름을 불러 주시는 주님이 오늘도 당신 곁에 계십니다.',
-    '감사는 작은 것에서 시작됩니다. 오늘의 작은 은혜를 세어 보세요.',
-    '말씀이 마음의 등불이 되어 오늘의 길을 비춰 줍니다.',
-    '서로를 위해 드리는 짧은 기도가 누군가의 하루를 붙들어 줍니다.'
-  ];
+  // (v0.2.2) ‘오늘의 한마디’는 앱이 임의로 문장을 넣어 주지 않고, 사용자가 직접 적은 한마디만 보여 줍니다.
 
   // 기도 제목 공개 범위 (문구는 community/group label 에 따라 동적으로 만들어집니다)
   function scopeChip(v) {
@@ -327,12 +311,41 @@
     return m ? parseInt(m[0], 10) : 0;
   }
 
-  /* ---------- 성경 읽기 ‘시작 장 ~ 끝 장’ 도우미 (v0.2.1) ----------
-     한 기록은 chapter(시작 장)와 chapter_end(끝 장, 없으면 chapter와 같은 한 장)를 가집니다.
-     chapter_end 가 없는 예전 기록도 그대로 ‘1장’으로 읽고 셉니다. */
+  /* ---------- 성경 읽기 ‘시작 책·장 ~ 끝 책·장’ 범위 도우미 (v0.2.2) ----------
+     한 기록은 book·chapter(시작 책·장) 와 book_end·chapter_end(끝 책·장)를 가집니다.
+     · 같은 책이면 chapter 만 있던 예전 기록(chapter_end 없음)도 그대로 ‘1장’으로 읽고 셉니다.
+     · book_end 가 없는 예전 기록은 book 과 같은 책으로 읽습니다.
+     · 책을 넘어 이어 읽은 기록(예: 베드로후서 1장 ~ 요한일서 2장)은 두 책 사이의 장까지 모두 셉니다. */
 
   function bibleChapterMax(book) {
     return BIBLE_CHAPTER_COUNTS[String(book || '').trim()] || 1;
+  }
+
+  // 성경 66권 순서(0=창세기 … 65=요한계시록). 모르는 책은 -1
+  function bibleBookIndex(book) {
+    var b = String(book || '').trim();
+    var i = BIBLE_BOOKS.old.indexOf(b);
+    if (i >= 0) return i;
+    var j = BIBLE_BOOKS.new.indexOf(b);
+    return j >= 0 ? BIBLE_BOOKS.old.length + j : -1;
+  }
+
+  function bibleBookAt(index) {
+    var i = Math.max(0, Math.min(65, index | 0));
+    return i < BIBLE_BOOKS.old.length ? BIBLE_BOOKS.old[i] : BIBLE_BOOKS.new[i - BIBLE_BOOKS.old.length];
+  }
+
+  function bibleLogStartBook(l) {
+    var b = l && l.book ? String(l.book) : '';
+    return BIBLE_CHAPTER_COUNTS[b] ? b : BIBLE_BOOKS.old[0];
+  }
+
+  function bibleLogEndBook(l) {
+    var sb = bibleLogStartBook(l);
+    var raw = (l && l.book_end != null) ? l.book_end : (l && l.bookEnd);
+    var eb = raw ? String(raw) : '';
+    if (!BIBLE_CHAPTER_COUNTS[eb]) return sb;
+    return bibleBookIndex(eb) < bibleBookIndex(sb) ? sb : eb;
   }
 
   function bibleLogStart(l) {
@@ -341,28 +354,65 @@
   }
 
   function bibleLogEnd(l) {
-    var s = bibleLogStart(l);
+    var sb = bibleLogStartBook(l), eb = bibleLogEndBook(l);
     // 새 기록은 chapter_end · 혹시 chapterEnd 로 들어 있어도 함께 읽습니다.
     var raw = (l && l.chapter_end != null) ? l.chapter_end : (l && l.chapterEnd);
-    var max = bibleChapterMax(l && l.book);
     var e = parseInt(raw, 10);
+    if (sb !== eb) {
+      var emax = bibleChapterMax(eb);
+      if (!e || e < 1) return 1;
+      return e > emax ? emax : e;
+    }
+    var s = bibleLogStart(l);
+    var max = bibleChapterMax(sb);
     if (!e || e < s) return s;
     if (e > max) e = max;
     return e < s ? s : e;
   }
 
-  // 이 기록이 실제로 읽은 장수 (1장이면 1, 1~3장이면 3)
-  function bibleLogChapters(l) {
-    return bibleLogEnd(l) - bibleLogStart(l) + 1;
+  // 책을 넘어 읽은 범위까지 정확히 센 ‘읽은 장수’
+  //   같은 책 1~3장 = 3장 · 베드로후서 1장~요한일서 2장 = 3 + 2 = 5장 · 창세기 1장~출애굽기 2장 = 50 + 2 = 52장
+  function bibleRangeChapters(startBook, startChap, endBook, endChap) {
+    var sb = BIBLE_CHAPTER_COUNTS[String(startBook || '').trim()] ? String(startBook).trim() : BIBLE_BOOKS.old[0];
+    var eb = BIBLE_CHAPTER_COUNTS[String(endBook || '').trim()] ? String(endBook).trim() : sb;
+    var si = bibleBookIndex(sb), ei = bibleBookIndex(eb);
+    if (ei < si) { ei = si; eb = sb; }
+    var sMax = bibleChapterMax(sb);
+    var s = parseInt(startChap, 10) || 1;
+    if (s < 1) s = 1;
+    if (s > sMax) s = sMax;
+    var eMax = bibleChapterMax(eb);
+    var e = parseInt(endChap, 10) || 1;
+    if (e < 1) e = 1;
+    if (e > eMax) e = eMax;
+    if (si === ei) {
+      if (e < s) e = s;
+      return e - s + 1;
+    }
+    // 서로 다른 책: 시작 책의 남은 장 + 사이의 책 전체 + 끝 책의 끝 장까지
+    var total = (sMax - s + 1) + e;
+    for (var i = si + 1; i < ei; i++) total += bibleChapterMax(bibleBookAt(i));
+    return total;
   }
 
-  // ‘베드로후서 1장’ (한 장) · ‘베드로후서 1–3장 (3장)’ (여러 장)
-  function bibleRangeText(book, start, end) {
+  // 이 기록이 실제로 읽은 장수 (1장이면 1, 같은 책 1~3장이면 3, 책을 넘으면 두 책 사이 장까지)
+  function bibleLogChapters(l) {
+    return bibleRangeChapters(bibleLogStartBook(l), bibleLogStart(l), bibleLogEndBook(l), bibleLogEnd(l));
+  }
+
+  // ‘베드로후서 1장’ (한 장) · ‘베드로후서 1–3장 (3장)’ (같은 책 여러 장) · ‘베드로후서 1장 ~ 요한일서 2장 (5장)’ (책을 넘은 범위)
+  function bibleRangeText(book, start, end, bookEnd) {
+    var sb = String(book || '').trim();
+    var eb = bookEnd ? String(bookEnd).trim() : sb;
     var s = parseInt(start, 10) || 1;
     var e = parseInt(end, 10) || s;
-    if (e < s) e = s;
-    if (e === s) return String(book) + ' ' + s + '장';
-    return String(book) + ' ' + s + '–' + e + '장 (' + (e - s + 1) + '장)';
+    if (!eb || eb === sb) {
+      if (e < s) e = s;
+      if (e === s) return sb + ' ' + s + '장';
+      return sb + ' ' + s + '–' + e + '장 (' + (e - s + 1) + '장)';
+    }
+    var total = bibleRangeChapters(sb, s, eb, e);
+    return sb + ' ' + s + '장 ~ ' + eb + ' ' + e + '장 (' + total + '장)';
   }
 
   // 여러 기록의 장수를 모두 더합니다.
@@ -917,7 +967,8 @@
       // Phase 2 (이 기기에만 저장되는 환경설정)
       large_text: false,                                 // 어르신 큰 글씨 모드
       together_on: false,                               // 지금 함께 기도 중 참여
-      together_time: '밤 9시 5분 기도'                    // 우리 모임 약속 시간
+      together_time: '밤 9시 5분 기도',                    // 우리 모임 약속 시간
+      daily_words: {}                                    // 오늘의 한마디 — 날짜별(YYYY-MM-DD)로 사용자가 직접 적은 한 줄 (v0.2.2)
     },
     load: function () {
       try {
@@ -1193,6 +1244,7 @@
     worshipFilter: 'all',
     openReplies: {},
     openCal: {},            // 펼쳐 둔 ‘이번 달 도장판’ (item id → true)
+    dailyWordEdit: false,   // 오늘의 한마디 ‘고치기’ 중인지
     sheet: null,
     sheetCtx: {}
   };
@@ -1274,8 +1326,6 @@
     var wTrans = S.transcription_logs.filter(function (l) { return l.user_id === myId() && l.log_date >= wk && l.log_date <= t; }).length;
     var wPrayer = S.prayer_sessions.filter(function (s) { return s.session_date >= wk && s.session_date <= t; }).reduce(function (a, s) { return a + (Number(s.seconds) || 0); }, 0);
 
-    var note = ENCOURAGEMENTS[dayOfYear() % ENCOURAGEMENTS.length];
-    note = note.replace('{grp}', grp()).replace('{grpEun}', grpEun());
     var cname = communityName();
     var sub = cname || APP_CONFIG.brandSubtitle;
     var hasCommunity = !!community();
@@ -1350,10 +1400,8 @@
     // 📸 월말 나의 믿음 앨범 (1장 카드)
     html += albumTeaserCard();
 
-    html += '<section class="card note-card">' +
-      '<span class="note-label">오늘의 한마디</span>' +
-      '<p class="note-text">' + esc(note) + '</p>' +
-    '</section>';
+    // 🕊️ 오늘의 한마디 (앱이 임의로 넣지 않고, 사용자가 직접 적은 한 줄만 · 날짜별)
+    html += dailyWordCard();
 
     if (!isStandalone() && !Prefs.data.install_dismissed) {
       html += '<section class="card install-card">' +
@@ -1633,6 +1681,56 @@
       .sort(function (a, b) { return String(b.note_date || '').localeCompare(String(a.note_date || '')); });
   }
 
+  /* ---------- 🕊️ 오늘의 한마디 — 사용자가 직접 적는 한 줄 (날짜별 · 이 기기에만 저장) ----------
+     v0.2.2: 앱이 임의로 정해 주던 격려 문장을 없애고, 쓰고 싶은 사람만 직접 적도록 비워 두었습니다.
+     ‘오늘 한 줄(감사)’과는 따로 저장되어 서로 영향을 주지 않습니다. ---------- */
+  function dailyWordFor(dateKey) {
+    var map = Prefs.data.daily_words;
+    if (!map || typeof map !== 'object') return '';
+    return String(map[dateKey] || '').trim();
+  }
+
+  function setDailyWord(dateKey, text) {
+    if (!Prefs.data.daily_words || typeof Prefs.data.daily_words !== 'object') Prefs.data.daily_words = {};
+    var txt = String(text || '').trim();
+    if (txt) Prefs.data.daily_words[dateKey] = txt;
+    else delete Prefs.data.daily_words[dateKey];
+    Prefs.save();
+  }
+
+  function dailyWordCard() {
+    var t = today();
+    var saved = dailyWordFor(t);
+    var editing = !!ui.dailyWordEdit || !saved;
+    var html = '<section class="card note-card" id="daily-word-card">' +
+      '<span class="note-label">오늘의 한마디</span>';
+    if (editing) {
+      html += '<form class="daily-word-form" data-form="daily-word">' +
+        '<textarea class="form-textarea" id="f-dw-text" name="text" rows="2" maxlength="80" placeholder="오늘 마음에 품고 싶은 한마디를 직접 적어 보세요 (선택)" aria-label="오늘의 한마디">' + esc(saved) + '</textarea>' +
+        '<button type="submit" class="btn btn-primary btn-small" id="btn-dw-save">저장</button>' +
+      '</form>' +
+      '<p class="muted-small note-hint">쓰고 싶은 분만 직접 적어 보세요. 이 기기에만 저장되고, 비워 두어도 괜찮아요.</p>';
+    } else {
+      html += '<p class="note-text">' + esc(saved) + '</p>' +
+        '<div class="note-actions">' +
+          '<button type="button" class="btn btn-ghost btn-small" data-action="daily-word-edit">고치기</button>' +
+          '<button type="button" class="btn btn-ghost btn-small" data-action="daily-word-clear">비우기</button>' +
+        '</div>';
+    }
+    html += '</section>';
+    return html;
+  }
+
+  function submitDailyWord(form) {
+    var field = form.querySelector('textarea[name="text"], input[name="text"]');
+    var text = field ? String(field.value || '').trim() : '';
+    if (text.length > 80) text = text.slice(0, 80);
+    setDailyWord(today(), text);
+    ui.dailyWordEdit = false;
+    render();
+    toast(text ? '🕊️ 오늘의 한마디를 저장했어요.' : '오늘의 한마디를 비웠어요.');
+  }
+
   function gratitudeCard() {
     var t = today();
     var all = myGratitude();
@@ -1862,11 +1960,13 @@
 
   function bibleLogCard(l) {
     var badge = l.completed ? '<span class="badge badge-sage">✓ 읽음</span>' : '<span class="chip-soft">읽는 중</span>';
+    var startBook = bibleLogStartBook(l), endBook = bibleLogEndBook(l);
     var startCh = bibleLogStart(l), endCh = bibleLogEnd(l);
-    var isRange = endCh > startCh;
-    // ‘개역개정 ↗’ 은 언제나 ‘시작 장’을 엽니다. 절 번호는 한 장 기록에만 붙여요.
-    var vLink = verseLinkHtml(bibleLinkUrl(l.book, startCh, isRange ? 0 : firstVerseNum(l.verse_range)));
-    var refText = bibleRangeText(l.book, startCh, endCh);
+    var total = bibleLogChapters(l);
+    var isRange = total > 1;
+    // ‘개역개정 ↗’ 은 언제나 ‘시작 책·시작 장’을 엽니다. 절 번호는 한 장 기록에만 붙여요.
+    var vLink = verseLinkHtml(bibleLinkUrl(startBook, startCh, isRange ? 0 : firstVerseNum(l.verse_range)));
+    var refText = bibleRangeText(startBook, startCh, endCh, endBook);
     return '<div class="log-item">' +
       '<div class="log-bullet" aria-hidden="true">📖</div>' +
       '<div class="log-main">' +
@@ -2466,7 +2566,7 @@
     '</section>';
     html += '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="mission">＋ 선교 소식 올리기</button>';
     html += list.length ? '<div class="prayer-list">' + list.map(missionCard).join('') + '</div>'
-      : emptyBox('🌍', '아직 선교 소식이 없어요', '공식 안내 페이지 링크와 함께 선교 소식을 올려 보세요.');
+      : emptyBox('🌍', '아직 선교 소식이 없어요', '선교 소식과 기도 제목을 올려 보세요.');
     return html;
   }
 
@@ -2626,9 +2726,12 @@
       '<optgroup label="신약 27권">' + opts(BIBLE_BOOKS.new) + '</optgroup>';
   }
 
-  /* ---------- 성경 읽기 시트: 시작 장 · 끝 장 드롭다운 (v0.2.1) ----------
-     책을 고르면 그 책의 장 수만큼(베드로후서 → 1·2·3장) 시작 장·끝 장 선택지가 채워집니다.
-     끝 장 선택지는 ‘시작 장 ~ 책의 마지막 장’이라 시작 장보다 작아질 수 없습니다. */
+  /* ---------- 성경 읽기 시트: 시작 책·장 ~ 끝 책·장 드롭다운 (v0.2.2) ----------
+     두 줄로 깔끔하게:  [시작 책 ▾][시작 장 ▾]  /  [끝 책 ▾][끝 장 ▾]
+     · 책을 고르면 그 책의 장 수만큼(베드로후서 → 1·2·3장) 장 선택지가 채워집니다.
+     · ‘끝 책’ 선택지는 ‘시작 책’부터 뒤로만 보여서 뒤로 가는 범위는 아예 고를 수 없습니다.
+     · 시작 책을 바꿔 ‘끝 책’이 시작 책보다 앞이 되거나(또는 같은 책에서 끝 장 < 시작 장),
+       ‘끝’을 시작에 맞춰 자동으로 올립니다. */
 
   function chapterOptionsHtml(max, from) {
     var out = '';
@@ -2638,32 +2741,70 @@
     return out;
   }
 
-  // 책 · 시작 장 · 끝 장을 서로 맞춰 다시 채우고, 아래 미리보기 문구를 고칩니다.
-  function syncBibleRange(book, wantStart, wantEnd) {
-    var bookSel = document.getElementById('f-book');
-    var startSel = document.getElementById('f-chapter');
-    var endSel = document.getElementById('f-chapter-end');
-    if (!bookSel || !startSel || !endSel) return;
-    if (BIBLE_CHAPTER_COUNTS[book] && bookSel.value !== book) bookSel.value = book;
-    var max = bibleChapterMax(bookSel.value);
-    var s = parseInt(wantStart, 10) || 1;
-    if (s < 1) s = 1;
-    if (s > max) s = max;
-    var e = parseInt(wantEnd, 10) || s;
-    if (e < s) e = s;          // 끝 장은 시작 장보다 작아질 수 없어요
-    if (e > max) e = max;
-    startSel.innerHTML = chapterOptionsHtml(max, 1);
-    startSel.value = String(s);
-    endSel.innerHTML = chapterOptionsHtml(max, s);
-    endSel.value = String(e);
-    updateBibleRangeHint(bookSel.value, s, e);
+  // ‘끝 책’ 선택지: 시작 책부터 요한계시록까지 (성경 66권 순서 그대로)
+  function endBookOptionsHtml(startBook) {
+    var si = bibleBookIndex(startBook);
+    if (si < 0) si = 0;
+    var out = '';
+    for (var i = si; i < ALL_BOOKS.length; i++) {
+      var b = bibleBookAt(i);
+      out += '<option value="' + esc(b) + '">' + esc(b) + '</option>';
+    }
+    return out;
   }
 
-  // 읽을 범위 미리보기(예: 📖 베드로후서 1–3장 (3장)) · 여러 장이면 ‘절 범위(선택)’ 칸은 숨깁니다.
-  function updateBibleRangeHint(book, s, e) {
+  // 시작 책·장 · 끝 책·장을 서로 맞춰 다시 채우고, 아래 미리보기 문구를 고칩니다.
+  // want = { book, chapter, bookEnd, chapterEnd }
+  function syncBibleRange(want) {
+    want = want || {};
+    var startBookSel = document.getElementById('f-book');
+    var startChapSel = document.getElementById('f-chapter');
+    var endBookSel = document.getElementById('f-book-end');
+    var endChapSel = document.getElementById('f-chapter-end');
+    if (!startBookSel || !startChapSel || !endBookSel || !endChapSel) return;
+
+    var sb = (want.book && BIBLE_CHAPTER_COUNTS[want.book]) ? String(want.book) : startBookSel.value;
+    if (!BIBLE_CHAPTER_COUNTS[sb]) sb = BIBLE_BOOKS.old[0];
+    if (startBookSel.value !== sb) startBookSel.value = sb;
+    var sMax = bibleChapterMax(sb);
+    var s = parseInt(want.chapter, 10) || 1;
+    if (s < 1) s = 1;
+    if (s > sMax) s = sMax;
+    startChapSel.innerHTML = chapterOptionsHtml(sMax, 1);
+    startChapSel.value = String(s);
+
+    // 끝 책: 시작 책부터 뒤로만 고를 수 있어요
+    endBookSel.innerHTML = endBookOptionsHtml(sb);
+    var eb = want.bookEnd ? String(want.bookEnd) : endBookSel.value;
+    if (bibleBookIndex(eb) < bibleBookIndex(sb)) eb = sb;   // 끝 책이 시작 책보다 앞이면 시작 책으로
+    if (bibleBookIndex(eb) < 0) eb = sb;
+    endBookSel.value = eb;
+
+    var sameBook = (eb === sb);
+    var eMax = bibleChapterMax(eb);
+    var e = parseInt(want.chapterEnd, 10) || 1;
+    if (sameBook) {
+      // 같은 책이면 끝 장은 시작 장부터 시작 장 ~ 책의 마지막 장
+      endChapSel.innerHTML = chapterOptionsHtml(eMax, s);
+      if (!e || e < s) e = s;        // 끝 장은 시작 장보다 작아질 수 없어요
+      if (e > eMax) e = eMax;
+    } else {
+      // 책을 넘으면 끝 책의 1장 ~ 마지막 장
+      endChapSel.innerHTML = chapterOptionsHtml(eMax, 1);
+      if (e < 1) e = 1;
+      if (e > eMax) e = eMax;
+    }
+    endChapSel.value = String(e);
+    updateBibleRangeHint(sb, s, eb, e);
+  }
+
+  // 읽을 범위 미리보기(예: 📖 베드로후서 1장 ~ 요한일서 2장 (5장)) · 여러 장이면 ‘절 범위(선택)’ 칸은 숨깁니다.
+  function updateBibleRangeHint(book, s, bookEnd, e) {
+    var eb = bookEnd || book;
+    var total = bibleRangeChapters(book, s, eb, e);
     var pv = document.getElementById('bible-range-preview');
-    if (pv) pv.textContent = '📖 ' + bibleRangeText(book, s, e);
-    var isRange = e > s;
+    if (pv) pv.textContent = '📖 ' + bibleRangeText(book, s, e, eb);
+    var isRange = total > 1;
     var verseRow = document.getElementById('f-verse-row');
     var verse = document.getElementById('f-verse');
     if (verseRow) verseRow.style.display = isRange ? 'none' : '';
@@ -2700,16 +2841,20 @@
       return '' +
         '<div class="form-row"><label class="form-label" for="f-log-date">날짜</label>' +
           '<input class="form-input" id="f-log-date" type="date" name="log_date" value="' + today() + '" max="' + today() + '"></div>' +
-        '<div class="form-row"><label class="form-label" for="f-book">책</label>' +
-          '<select class="form-select" id="f-book" name="book">' + bookOptions() + '</select></div>' +
         '<div class="form-grid-2">' +
+          '<div class="form-row is-book"><label class="form-label" for="f-book">시작 책</label>' +
+            '<select class="form-select" id="f-book" name="book">' + bookOptions() + '</select></div>' +
           '<div class="form-row is-half"><label class="form-label" for="f-chapter">시작 장</label>' +
             '<select class="form-select" id="f-chapter" name="chapter">' + chapterOptionsHtml(defMax, 1) + '</select></div>' +
+        '</div>' +
+        '<div class="form-grid-2">' +
+          '<div class="form-row is-book"><label class="form-label" for="f-book-end">끝 책</label>' +
+            '<select class="form-select" id="f-book-end" name="book_end">' + endBookOptionsHtml(defBook) + '</select></div>' +
           '<div class="form-row is-half"><label class="form-label" for="f-chapter-end">끝 장</label>' +
             '<select class="form-select" id="f-chapter-end" name="chapter_end">' + chapterOptionsHtml(defMax, 1) + '</select></div>' +
         '</div>' +
-        '<p class="range-preview" id="bible-range-preview" aria-live="polite">📖 ' + esc(bibleRangeText(defBook, 1, 1)) + '</p>' +
-        '<p class="form-help">책을 고르면 그 책의 장 수만큼 <b>시작 장</b>·<b>끝 장</b>을 고를 수 있어요. 한 장만 읽으셨으면 <b>끝 장</b>은 그대로 두세요.</p>' +
+        '<p class="range-preview" id="bible-range-preview" aria-live="polite">📖 ' + esc(bibleRangeText(defBook, 1, 1, defBook)) + '</p>' +
+        '<p class="form-help">같은 책이면 <b>시작 장</b>·<b>끝 장</b>만 고르면 돼요. 베드로후서 다음에 요한일서처럼 <b>책이 바뀌어 이어 읽으셨다면 끝 책</b>을 바꿔 주세요. 한 장만 읽으셨으면 <b>끝</b>은 그대로 두세요.</p>' +
         '<div class="form-row" id="f-verse-row"><label class="form-label" for="f-verse">절 범위 <span class="opt">(선택)</span></label>' +
           '<input class="form-input" id="f-verse" type="text" name="verse_range" maxlength="20" placeholder="예: 1-6절">' +
           '<p class="form-help">한 장 가운데 일부만 읽으셨을 때 적어 주세요. 여러 장을 읽으셨으면 비워 두셔도 돼요.</p></div>' +
@@ -2804,9 +2949,9 @@
           '<textarea class="form-textarea" id="f-mu-body" name="body" maxlength="1000" placeholder="선교지의 소식과 기도 제목을 적어 주세요."></textarea></div>' +
         '<div class="form-row"><label class="form-label" for="f-mu-date">소식 날짜</label>' +
           '<input class="form-input" id="f-mu-date" type="date" name="update_date" value="' + today() + '"></div>' +
-        '<div class="form-row"><label class="form-label" for="f-mu-url">공식 안내 페이지 (필수)</label>' +
-          '<input class="form-input" id="f-mu-url" type="url" name="official_url" inputmode="url" placeholder="https://..." autocomplete="off"></div>' +
-        '<p class="form-help">🛡️ <b>후원 계좌번호·입금 안내는 올릴 수 없어요.</b> 후원은 교회·선교단체의 공식 안내 페이지 링크로만 연결합니다.</p>';
+        '<div class="form-row"><label class="form-label" for="f-mu-url">공식 안내 페이지 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-mu-url" type="url" name="official_url" inputmode="url" placeholder="https://... (비워 두어도 돼요)" autocomplete="off"></div>' +
+        '<p class="form-help">🛡️ <b>후원 계좌번호·입금 안내는 올릴 수 없어요.</b> 후원은 교회·선교단체의 공식 안내 페이지 링크로만 연결합니다. 공식 안내 페이지 링크는 <b>선택</b>이라 없으면 비워 두고 올려도 돼요.</p>';
     }
 
     if (type === 'worship') {
@@ -2941,24 +3086,31 @@
 
     if (type === 'bible') {
       var book = val('book');
-      if (!book || ALL_BOOKS.indexOf(book) < 0) throw new Error('책을 골라 주세요.');
+      var bookEnd = val('book_end') || book;
+      if (!book || ALL_BOOKS.indexOf(book) < 0) throw new Error('시작 책을 골라 주세요.');
+      if (ALL_BOOKS.indexOf(bookEnd) < 0) bookEnd = book;
+      var siBook = bibleBookIndex(book), eiBook = bibleBookIndex(bookEnd);
+      if (eiBook < siBook) { bookEnd = book; eiBook = siBook; }
       var maxCh = bibleChapterMax(book);
       var chapter = parseInt(val('chapter'), 10);
       var chapterEnd = parseInt(val('chapter_end'), 10);
       if (!chapter || chapter < 1 || chapter > maxCh) throw new Error(book + josa(book, 'eun') + ' 1~' + maxCh + '장까지 있어요. 시작 장을 다시 골라 주세요.');
-      if (!chapterEnd || chapterEnd < chapter) chapterEnd = chapter;
-      if (chapterEnd > maxCh) chapterEnd = maxCh;
-      var isRangeSave = chapterEnd > chapter;
+      var endMaxCh = bibleChapterMax(bookEnd);
+      if (!chapterEnd || chapterEnd < 1) chapterEnd = 1;
+      if (chapterEnd > endMaxCh) chapterEnd = endMaxCh;
+      if (eiBook === siBook && chapterEnd < chapter) chapterEnd = chapter;
+      var totalChapters = bibleRangeChapters(book, chapter, bookEnd, chapterEnd);
+      var isRangeSave = totalChapters > 1;
       var testament = BIBLE_BOOKS.new.indexOf(book) >= 0 ? 'new' : 'old';
       await dbAdd('bible_logs', {
         id: uid('bl'), user_id: myId(), log_date: val('log_date') || today(), testament: testament,
-        book: book, chapter: chapter, chapter_end: chapterEnd,
-        // 절 범위는 한 장 기록에만 담습니다 (여러 장 범위는 chapter ~ chapter_end 로 구분)
+        book: book, chapter: chapter, book_end: bookEnd, chapter_end: chapterEnd,
+        // 절 범위는 한 장 기록에만 담습니다 (여러 장·책을 넘은 범위는 시작~끝으로 구분)
         verse_range: isRangeSave ? '' : val('verse_range'), completed: fd.get('completed') === '1',
         reflection: val('reflection'), is_sample: false, created_at: new Date().toISOString()
       });
       closeSheet(); render();
-      toast('📖 ' + bibleRangeText(book, chapter, chapterEnd) + ' 기록을 저장했어요.');
+      toast('📖 ' + bibleRangeText(book, chapter, chapterEnd, bookEnd) + ' 기록을 저장했어요.');
       return;
     }
 
@@ -3048,8 +3200,10 @@
       var mUrl = val('official_url');
       if (!mTitle) throw new Error('제목을 적어 주세요.');
       if (!mBody) throw new Error('선교 소식과 기도 제목을 적어 주세요.');
-      if (!/^https?:\/\//i.test(mUrl)) throw new Error('공식 안내 페이지 주소(https://...)를 넣어 주세요. 이 앱에는 후원 계좌번호를 올릴 수 없어요.');
-      if (looksLikeMoneyRequest([val('field_name'), val('missionary_name'), mTitle, mBody].join(' '))) {
+      // v0.2.2: 공식 안내 페이지는 ‘선택’ — 비워 두면 링크 없이 저장, 적었을 때만 http(s) 주소인지 확인
+      if (mUrl && !isHttpUrl(mUrl)) throw new Error('공식 안내 페이지 주소는 https:// 또는 http:// 로 시작해야 해요. 비워 두고 올려도 된답니다.');
+      // 안전 규칙: 계좌번호·입금 문구는 제목·본문·선교지·선교사·주소 어디에도 올릴 수 없어요.
+      if (looksLikeMoneyRequest([val('field_name'), val('missionary_name'), mTitle, mBody, mUrl].join(' '))) {
         throw new Error('계좌번호·후원금 안내 문구는 올릴 수 없어요. 교회·선교단체의 공식 안내 페이지 링크만 등록해 주세요.');
       }
       await dbAdd('mission_updates', {
@@ -3631,6 +3785,13 @@
       if (action === 'mission-pray') { run(function () { return toggleMissionPray(el.getAttribute('data-id')); }); return; }
       // ── Phase 2 동작 ──
       if (action === 'toggle-large-text') { toggleLargeText(); return; }
+      if (action === 'daily-word-edit') {
+        ui.dailyWordEdit = true; render();
+        var dwEl = document.getElementById('f-dw-text');
+        if (dwEl) { try { dwEl.focus(); dwEl.setSelectionRange(dwEl.value.length, dwEl.value.length); } catch (e1) { /* 초점 이동은 선택사항 */ } }
+        return;
+      }
+      if (action === 'daily-word-clear') { setDailyWord(today(), ''); ui.dailyWordEdit = false; render(); toast('오늘의 한마디를 비웠어요.'); return; }
       if (action === 'stamp') { run(function () { return toggleStamp(el.getAttribute('data-id'), today()); }); return; }
       if (action === 'promise-stamp-day') { run(function () { return toggleStamp(el.getAttribute('data-item'), el.getAttribute('data-date')); }); return; }
       if (action === 'promise-cal') { var calId = el.getAttribute('data-id'); ui.openCal[calId] = !ui.openCal[calId]; render(); return; }
@@ -3667,6 +3828,10 @@
         run(function () { return submitGratitude(form); });
         return;
       }
+      if (type === 'daily-word') {
+        submitDailyWord(form);
+        return;
+      }
       clearSheetError();
       submitSheet(type, form).catch(function (err) {
         showSheetError((err && err.message) ? err.message : '저장하지 못했어요. 다시 시도해 주세요.');
@@ -3681,22 +3846,38 @@
         if (zone) zone.innerHTML = promiseItemZone(t.value, '');
         return;
       }
-      // 성경 읽기 시트: 책을 바꾸면 그 책의 장 수만큼 시작 장·끝 장 선택지를 다시 채워요
+      // 성경 읽기 시트(v0.2.2): 시작 책을 바꾸면 시작 장 선택지를 그 책 장 수만큼 다시 채우고,
+      // 끝 책이 시작 책보다 앞이면(또는 같은 책에서 끝 장이 시작 장보다 앞이면) 끝을 시작에 맞춰 올려요.
       if (ui.sheet === 'bible' && t && t.id === 'f-book') {
-        syncBibleRange(t.value, 1, 1);
+        var ebSelNow = document.getElementById('f-book-end');
+        var eChSelNow = document.getElementById('f-chapter-end');
+        var ebNow = ebSelNow ? ebSelNow.value : t.value;
+        var eChNow = eChSelNow ? eChSelNow.value : '1';
+        if (bibleBookIndex(ebNow) < bibleBookIndex(t.value)) { ebNow = t.value; eChNow = '1'; }
+        syncBibleRange({ book: t.value, chapter: 1, bookEnd: ebNow, chapterEnd: eChNow });
         return;
       }
-      // 시작 장을 바꾸면 끝 장이 시작 장보다 작아지지 않게 맞춰요
+      // 시작 장을 바꾸면: 같은 책이면 끝 장 선택지가 시작 장부터 시작하고, 끝 장이 더 앞이면 시작 장으로 맞춰요
       if (ui.sheet === 'bible' && t && t.id === 'f-chapter') {
-        var endSelNow = document.getElementById('f-chapter-end');
-        syncBibleRange(t.value, t.value, endSelNow ? endSelNow.value : t.value);
+        var bSelNow = document.getElementById('f-book');
+        var ebSel2 = document.getElementById('f-book-end');
+        var eChSel2 = document.getElementById('f-chapter-end');
+        syncBibleRange({ book: bSelNow ? bSelNow.value : '', chapter: t.value, bookEnd: ebSel2 ? ebSel2.value : '', chapterEnd: eChSel2 ? eChSel2.value : '1' });
         return;
       }
-      // 끝 장을 바꾸면 미리보기(예: 📖 베드로후서 1–3장 (3장))를 바로 고쳐요
+      // 끝 책을 바꾸면 그 책의 장 수만큼 끝 장 선택지를 다시 채워요 (앞 책은 고를 수 없음)
+      if (ui.sheet === 'bible' && t && t.id === 'f-book-end') {
+        var bSelNow2 = document.getElementById('f-book');
+        var sSelNow2 = document.getElementById('f-chapter');
+        syncBibleRange({ book: bSelNow2 ? bSelNow2.value : '', chapter: sSelNow2 ? sSelNow2.value : '1', bookEnd: t.value, chapterEnd: '1' });
+        return;
+      }
+      // 끝 장을 바꾸면 미리보기(예: 📖 베드로후서 1장 ~ 요한일서 2장 (5장))를 바로 고쳐요
       if (ui.sheet === 'bible' && t && t.id === 'f-chapter-end') {
-        var bSelNow = document.getElementById('f-book');
-        var sSelNow = document.getElementById('f-chapter');
-        syncBibleRange(bSelNow ? bSelNow.value : '', sSelNow ? sSelNow.value : 1, t.value);
+        var bSelNow3 = document.getElementById('f-book');
+        var sSelNow3 = document.getElementById('f-chapter');
+        var ebSel3 = document.getElementById('f-book-end');
+        syncBibleRange({ book: bSelNow3 ? bSelNow3.value : '', chapter: sSelNow3 ? sSelNow3.value : '1', bookEnd: ebSel3 ? ebSel3.value : '', chapterEnd: t.value });
         return;
       }
       if (!e.target || e.target.id !== 'f-tr-photo') return;

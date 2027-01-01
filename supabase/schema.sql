@@ -245,6 +245,18 @@ alter table public.bible_logs drop constraint if exists bible_logs_chapter_end_r
 alter table public.bible_logs add constraint bible_logs_chapter_end_range
   check (chapter_end is null or (chapter_end between 1 and 200 and chapter_end >= chapter));
 
+-- v0.2.2: 책을 넘어 이어 읽는 범위 기록 (시작 책·장 ~ 끝 책·장)
+--   · book_end : 읽은 끝 책. 비어 있으면 book 과 같은 책입니다(예전 기록 그대로 사용).
+--   · 예) 베드로후서 1장 ~ 요한일서 2장 → book = '베드로후서', chapter = 1, book_end = '요한일서', chapter_end = 2 (5장으로 셉니다)
+--   · 책이 다를 때는 끝 장이 시작 장보다 작을 수 있으므로(예: 베드로후서 3장 ~ 요한일서 2장)
+--     ‘chapter_end >= chapter’ 제약은 같은 책일 때만 적용합니다.
+alter table public.bible_logs add column if not exists book_end text;
+update public.bible_logs set book_end = book where book_end is null;
+alter table public.bible_logs drop constraint if exists bible_logs_chapter_end_range;
+alter table public.bible_logs add constraint bible_logs_chapter_end_range
+  check (chapter_end is null or (chapter_end between 1 and 200
+    and (coalesce(book_end, book) <> book or chapter_end >= chapter)));
+
 -- 주님과의 약속 — 내가 고른 신앙 항목을 기간과 함께 담아 내 홈에 펼쳐 두는 ‘장바구니’
 -- (철저히 나만 보기: 아래 RLS 가 user_id = auth.uid() 만 허용합니다)
 create table if not exists public.promise_items (
