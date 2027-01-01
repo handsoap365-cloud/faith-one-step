@@ -20,6 +20,11 @@
      · 저도 그랬어요 · 같이 기도해요 (prayer_empathy) · 지금 함께 기도 중 · 몰래 응원 쪽지 (encouragement_notes)
      · 오늘 한 줄 감사 (gratitude_notes) · 월말 나의 믿음 앨범 카드(이미지 저장)
      · 어르신 큰 글씨 모드 · 대한성서공회 ‘개역개정 ↗’ 공식 링크(본문 미수록)
+   v0.2.4에서 더한 것 (하단 탭은 그대로 5개 · ‘오늘’ 안의 깔끔한 하위 화면)
+     · ⛪ 이번 주 나의 예배 생활 (worship_items · worship_logs) — 켜고 끄는 기본 예배 · 직접 추가 · ⭕ 출석 표시
+     · 📅 우리 교회 일정표 (church_events) — 달력 · 이번 달/선택한 날 일정 · 일정 추가/고치기/삭제
+     · ✅ 오늘 할 일 · 개인 일정 (personal_todos, 🔒 나만 보기) · 📝 나만의 메모장 (personal_notes, 🔒 나만 보기)
+     · 🧰 홈 ‘나의 하루 관리’ 바로가기 · 목장 탭 ‘📅 일정표’ 칩
    ============================================================================ */
 (function () {
   'use strict';
@@ -40,7 +45,7 @@
     // 작은 모임 부르는 이름의 기본값 (설정에서 목장 / 구역 / 셀 / 소그룹 중 선택)
     defaultGroupLabel: '목장',
 
-    version: '0.2.3',
+    version: '0.2.4',
     phaseLabel: 'Phase 2',
     demoMode: true,                 // Supabase를 붙이면 false
 
@@ -72,7 +77,9 @@
     'prayer_sessions', 'prayer_requests', 'prayer_amens', 'prayer_replies',
     'mission_updates', 'mission_prayers', 'worship_links', 'study_links',
     // ── Phase 2 ──
-    'promise_items', 'stamp_logs', 'gratitude_notes', 'encouragement_notes', 'prayer_empathy'
+    'promise_items', 'stamp_logs', 'gratitude_notes', 'encouragement_notes', 'prayer_empathy',
+    // ── v0.2.4 ──
+    'worship_items', 'worship_logs', 'church_events', 'personal_todos', 'personal_notes'
   ];
 
   // 작은 모임을 부르는 이름 선택지 (설정·웰컴 화면에서 고름)
@@ -186,6 +193,36 @@
   function periodWord(type) {
     for (var i = 0; i < PROMISE_PERIODS.length; i++) { if (PROMISE_PERIODS[i].key === type) return PROMISE_PERIODS[i].label; }
     return '';
+  }
+
+  /* ---------- ⛪ v0.2.4: 이번 주 나의 예배 생활 · 교회 일정표 기본값 ---------- */
+  // 우리 교회에 있는 예배만 ‘예배 구성하기’에서 켜고 끌 수 있는 기본 예배 목록입니다.
+  // (켜짐/꺼짐·새벽기도 요일은 worship_items 행에 저장되고, 행이 없으면 아래 기본값을 씁니다)
+  var WORSHIP_PRESETS = [
+    { key: 'dawn', name: '새벽기도', icon: '🌅', days: [1, 2, 3, 4, 5], defaultOn: true, dawnDays: true },
+    { key: 'wed_evening', name: '수요 저녁 예배', icon: '🌙', days: [3], defaultOn: true },
+    { key: 'thu_praise', name: '목요 찬양 / 구역 예배', icon: '🎵', days: [4], defaultOn: false },
+    { key: 'fri_mokjang', name: '금요 목장 예배', icon: '🏡', days: [5], defaultOn: true },
+    { key: 'fri_allnight', name: '금요 철야 기도회', icon: '🕯️', days: [5], defaultOn: false },
+    { key: 'sun_am', name: '주일 오전 예배', icon: '⛪', days: [0], defaultOn: true },
+    { key: 'sun_pm', name: '주일 오후 예배', icon: '⛪', days: [0], defaultOn: true },
+    { key: 'sun_eve', name: '주일 저녁 예배', icon: '🌇', days: [0], defaultOn: false }
+  ];
+  // 새벽기도 요일 세 가지 (월~금 · 월~토 · 매일)
+  var DAWN_DAY_OPTIONS = [
+    { key: 'monfri', label: '월~금', days: [1, 2, 3, 4, 5] },
+    { key: 'monsat', label: '월~토', days: [1, 2, 3, 4, 5, 6] },
+    { key: 'daily', label: '매일', days: [0, 1, 2, 3, 4, 5, 6] }
+  ];
+  var TODO_FILTERS = [
+    { key: 'today', label: '오늘' },
+    { key: 'upcoming', label: '예정' },
+    { key: 'done', label: '완료' }
+  ];
+
+  function worshipPreset(key) {
+    for (var i = 0; i < WORSHIP_PRESETS.length; i++) { if (WORSHIP_PRESETS[i].key === key) return WORSHIP_PRESETS[i]; }
+    return null;
   }
 
   /* ---------- 글자·날짜 도우미 ---------- */
@@ -700,13 +737,17 @@
         try { mem = JSON.parse(raw); } catch (e) { mem = null; }
       }
       var hadPhase2 = !!(mem && Array.isArray(mem.promise_items));
+      var hadV24 = !!(mem && Array.isArray(mem.church_events));
       if (!mem || mem.version !== DB_VERSION) {
         mem = buildSeedState();
         hadPhase2 = true;
+        hadV24 = true;
       }
       mem = normalizeState(mem);
       // Phase 1 때 저장해 둔 기기 데이터에는 2차 예시 약속을 한 번만 채워 줍니다.
       if (!hadPhase2) seedPhase2Items(mem);
+      // v0.2.3 때까지 저장해 둔 기기 데이터에는 v0.2.4 기본(예시 일정 등)을 한 번만 채워 줍니다.
+      if (!hadV24) seedV24Items(mem);
       persist();
     }
 
@@ -1088,6 +1129,36 @@
       if (typeof cm.church_youtube_url !== 'string') cm.church_youtube_url = '';
       if (typeof cm.church_website_url !== 'string') cm.church_website_url = '';
     }
+    // v0.2.4: 예배 항목 · 교회 일정 · 개인 할 일 · 개인 메모 기본값
+    for (var w = 0; w < s.worship_items.length; w++) {
+      var wi = s.worship_items[w];
+      if (!Array.isArray(wi.days)) wi.days = [];
+      wi.days = wi.days.map(Number).filter(function (x) { return !isNaN(x) && x >= 0 && x <= 6; });
+      if (typeof wi.preset_key !== 'string') wi.preset_key = '';
+      if (typeof wi.name !== 'string') wi.name = '';
+      if (typeof wi.time !== 'string') wi.time = '';
+      wi.is_preset = !!wi.is_preset;
+      wi.is_custom = !!wi.is_custom;
+      wi.is_enabled = (wi.is_enabled !== false);
+    }
+    for (var e = 0; e < s.church_events.length; e++) {
+      var ce = s.church_events[e];
+      if (typeof ce.event_time !== 'string') ce.event_time = '';
+      if (typeof ce.memo !== 'string') ce.memo = '';
+      if (ce.scope !== 'mokjang') ce.scope = 'church';
+      if (ce.mokjang_id === undefined) ce.mokjang_id = null;
+    }
+    for (var td = 0; td < s.personal_todos.length; td++) {
+      var ptd = s.personal_todos[td];
+      if (typeof ptd.todo_time !== 'string') ptd.todo_time = '';
+      if (typeof ptd.memo !== 'string') ptd.memo = '';
+      ptd.is_done = !!ptd.is_done;
+    }
+    for (var nt = 0; nt < s.personal_notes.length; nt++) {
+      var pnt = s.personal_notes[nt];
+      if (typeof pnt.title !== 'string') pnt.title = '';
+      if (typeof pnt.body !== 'string') pnt.body = '';
+    }
     return s;
   }
 
@@ -1118,6 +1189,44 @@
   // Phase 1 때 이 기기에 저장해 둔 데이터에 2차 예시 약속을 한 번만 채워 넣습니다.
   function seedPhase2Items(s) {
     if (!s.promise_items || !s.promise_items.length) s.promise_items = buildSeedPromises(s.profile.id);
+  }
+
+  // v0.2.4: 달력이 처음부터 텅 비어 보이지 않도록, 조용한 ‘예시’ 일정 두 개를 넣어 둡니다.
+  // (계좌·개인 이름 없음 · ‘예시’ 배지가 붙고 언제든 고치거나 지울 수 있어요)
+  function buildSeedChurchEvents(userId) {
+    var t = today();
+    function sameMonthDay(delta) {
+      var d = dateAdd(t, delta);
+      if (monthKey(d) !== monthKey(t)) d = dateAdd(t, -delta);
+      if (monthKey(d) !== monthKey(t)) d = t;
+      return d;
+    }
+    var now = Date.now();
+    return [
+      {
+        id: 'ce-sample-1', user_id: userId, community_id: APP_CONFIG.demoCommunityId, mokjang_id: null,
+        scope: 'church', event_date: sameMonthDay(3), event_time: '05:30',
+        title: '신년 특별 새벽기도회',
+        memo: '새해를 주님 앞에 올려드리는 특별 새벽기도회예요. (예시 일정 — 고치거나 지우셔도 돼요)',
+        is_sample: true, created_at: new Date(now - 7200000).toISOString(), updated_at: new Date(now - 7200000).toISOString()
+      },
+      {
+        id: 'ce-sample-2', user_id: userId, community_id: APP_CONFIG.demoCommunityId, mokjang_id: APP_CONFIG.demoMokjangId,
+        scope: 'mokjang', event_date: sameMonthDay(6), event_time: '19:00',
+        title: '금요 목장 모임',
+        memo: '이번 주 금요일 저녁에 함께 모여요. (예시 일정 — 고치거나 지우셔도 돼요)',
+        is_sample: true, created_at: new Date(now - 3600000).toISOString(), updated_at: new Date(now - 3600000).toISOString()
+      }
+    ];
+  }
+
+  // v0.2.3 때까지 이 기기에 저장해 둔 데이터에 v0.2.4 컬렉션을 한 번만 채워 넣습니다.
+  function seedV24Items(s) {
+    if (!Array.isArray(s.worship_items)) s.worship_items = [];
+    if (!Array.isArray(s.worship_logs)) s.worship_logs = [];
+    if (!Array.isArray(s.church_events) || !s.church_events.length) s.church_events = buildSeedChurchEvents(s.profile.id);
+    if (!Array.isArray(s.personal_todos)) s.personal_todos = [];
+    if (!Array.isArray(s.personal_notes)) s.personal_notes = [];
   }
 
   function buildSeedState() {
@@ -1299,7 +1408,17 @@
         { id: 'pe-s2', prayer_id: 'pr-sample-3', user_id: 'sample-pyeongan', kind: 'me_too', is_sample: true, created_at: iso(20 * H) },
         { id: 'pe-s3', prayer_id: 'pr-sample-4', user_id: 'sample-eunhye', kind: 'me_too', is_sample: true, created_at: iso(6 * H) },
         { id: 'pe-s4', prayer_id: 'pr-sample-5', user_id: 'sample-pyeongan', kind: 'me_too', is_sample: true, created_at: iso(26 * H) }
-      ]
+      ],
+
+      /* ── v0.2.4 시드 ── */
+      // 이번 주 나의 예배 생활: 기본 예배 구성은 WORSHIP_PRESETS, 바꾼 설정만 worship_items 에 저장됩니다.
+      worship_items: [],
+      worship_logs: [],
+      // 우리 교회 일정표: 조용한 ‘예시’ 일정 두 개 (지우거나 고쳐도 돼요)
+      church_events: buildSeedChurchEvents(me),
+      // ✅ 오늘 할 일 · 📝 나만의 메모장 — 철저히 🔒 나만 보기 (예시 없이 비워 둡니다)
+      personal_todos: [],
+      personal_notes: []
     };
   }
 
@@ -1321,7 +1440,13 @@
     openCal: {},            // 펼쳐 둔 ‘이번 달 도장판’ (item id → true)
     dailyWordEdit: false,   // 오늘의 한마디 ‘고치기’ 중인지
     sheet: null,
-    sheetCtx: {}
+    sheetCtx: {},
+    // ── v0.2.4 ──
+    todaySub: 'main',       // main | todos | notes | calendar  (‘오늘’ 탭 안의 하위 화면)
+    todoFilter: 'today',    // today | upcoming | done
+    calMonth: '',           // 'YYYY-MM' (비어 있으면 이번 달)
+    calSelectedDay: '',     // 'YYYY-MM-DD'
+    noteQuery: ''           // 메모 검색어
   };
 
   function myId() { return S.profile.id; }
@@ -1439,6 +1564,12 @@
         '<button type="button" class="btn btn-secondary btn-block" data-action="open-sheet" data-sheet="community" data-mode="setup">🔗 우리 교회 링크 넣기</button>' +
       '</section>';
     }
+
+    // ⛪ v0.2.4: 이번 주 나의 예배 생활 — 우리 교회 예배를 켜고 끄고, 참석한 날은 ⭕로 콕
+    html += worshipLifeCard();
+
+    // 🧰 v0.2.4: 나의 하루 관리 — 오늘 할 일 · 메모장 · 우리 교회 일정표로 한 번에
+    html += dayHubCard();
 
     // 📜 주님과의 약속 — 내가 고른 약속만 내 홈에 카드로 펼쳐집니다 (고른 약속만 담아 두는 방식)
     html += promiseSection();
@@ -2589,6 +2720,7 @@
       { key: 'prayers', label: '🙏 ' + g + ' 기도' },
       { key: 'feed', label: '📖 말씀·필사 나눔' },
       { key: 'links', label: '📺 라이브·모임' },
+      { key: 'calendar', label: '📅 일정표' },
       { key: 'members', label: '👥 ' + esc(memberWord) },
       { key: 'notes', label: '💌 응원 쪽지' }
     ], ui.mokjangSub, 'mokjang-sub', 'sub');
@@ -2596,6 +2728,10 @@
     if (ui.mokjangSub === 'prayers') html += mokjangPrayers(mk);
     else if (ui.mokjangSub === 'feed') html += mokjangFeed(mk);
     else if (ui.mokjangSub === 'links') html += mokjangLinks(mk);
+    else if (ui.mokjangSub === 'calendar') {
+      html += '<p class="subview-sub">우리 교회 전체 일정과 우리 ' + g + ' 일정을 함께 봐요. 일정이 있는 날에는 달력에 점(●)이 찍혀요.</p>';
+      html += churchCalendarHtml();
+    }
     else if (ui.mokjangSub === 'notes') html += mokjangNotes(mk);
     else html += mokjangMembers(mk);
 
@@ -2697,6 +2833,507 @@
   }
 
   /* ===========================================================================
+     5-c. v0.2.4 — ⛪ 이번 주 나의 예배 생활 · 🧰 나의 하루 관리
+          ✅ 오늘 할 일 · 📝 나만의 메모장 · 📅 우리 교회 일정표
+     =========================================================================== */
+
+  /* ---------- ⛪ 이번 주 나의 예배 생활 ---------- */
+
+  // 기본 예배(WORSHIP_PRESETS) + 직접 추가한 예배를 한 목록으로 돌려줍니다.
+  // 기본 예배는 worship_items 행이 있으면 그 행의 설정(켜짐/꺼짐 · 요일)을, 없으면 기본값을 씁니다.
+  function worshipItemsAll() {
+    var mine = (S.worship_items || []).filter(function (w) { return w.user_id === myId(); });
+    var out = [];
+    WORSHIP_PRESETS.forEach(function (p) {
+      var row = null;
+      for (var i = 0; i < mine.length; i++) {
+        if (mine[i].is_preset && mine[i].preset_key === p.key) { row = mine[i]; break; }
+      }
+      out.push({
+        id: row ? row.id : ('preset-' + p.key),
+        preset_key: p.key, is_preset: true, is_custom: false,
+        name: p.name, icon: p.icon,
+        days: (row && Array.isArray(row.days) && row.days.length) ? row.days.map(Number) : p.days.slice(),
+        time: row && row.time ? row.time : '',
+        is_enabled: row ? (row.is_enabled !== false) : !!p.defaultOn,
+        row: row
+      });
+    });
+    mine.filter(function (w) { return w.is_custom; }).sort(byCreatedAsc).forEach(function (w) {
+      out.push({
+        id: w.id, preset_key: '', is_preset: false, is_custom: true,
+        name: w.name || '예배', icon: '✝️',
+        days: Array.isArray(w.days) ? w.days.map(Number) : [],
+        time: w.time || '',
+        is_enabled: (w.is_enabled !== false),
+        row: w
+      });
+    });
+    return out;
+  }
+
+  function activeWorshipItems() {
+    return worshipItemsAll().filter(function (w) { return w.is_enabled; });
+  }
+
+  function findWorshipItem(id) {
+    var all = worshipItemsAll();
+    for (var i = 0; i < all.length; i++) { if (all[i].id === id) return all[i]; }
+    return null;
+  }
+
+  function worshipStampOn(itemId, date) {
+    return (S.worship_logs || []).some(function (l) {
+      return l.item_id === itemId && l.worshipped_on === date && l.user_id === myId();
+    });
+  }
+
+  function dawnChoiceFor(days) {
+    var set = (days || []).map(Number).slice().sort(function (a, b) { return a - b; });
+    for (var i = 0; i < DAWN_DAY_OPTIONS.length; i++) {
+      var o = DAWN_DAY_OPTIONS[i].days.slice().sort(function (a, b) { return a - b; });
+      if (JSON.stringify(o) === JSON.stringify(set)) return DAWN_DAY_OPTIONS[i].key;
+    }
+    return 'monfri';
+  }
+
+  // 이번 주(월요일 시작) 7일 날짜
+  function weekDatesFromNow() {
+    var now = new Date();
+    var mon = startOfWeek(now);
+    var out = [];
+    for (var i = 0; i < 7; i++) out.push(ymd(new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i)));
+    return out;
+  }
+
+  function worshipLifeCard() {
+    var weekDates = weekDatesFromNow();
+    var t = today();
+    var items = activeWorshipItems();
+    var total = 0, doneCount = 0;
+    var blocks = items.map(function (it) {
+      var dayDates = weekDates.filter(function (wd) { return it.days.indexOf(parseYmd(wd).getDay()) >= 0; });
+      total += dayDates.length;
+      var stamped = 0;
+      var cells = dayDates.map(function (ds) {
+        var d = parseYmd(ds);
+        var isToday = ds === t;
+        var isFuture = ds > t;
+        var on = worshipStampOn(it.id, ds);
+        if (on) stamped++;
+        return '<button type="button" class="ws-day' + (on ? ' is-on' : '') + (isToday ? ' is-today' : '') + (isFuture ? ' is-future' : '') + '" data-action="worship-stamp" data-id="' + esc(it.id) + '" data-date="' + ds + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(it.name + ' ' + fmtMonthDayKo(ds) + (on ? ' ⭕ 표시됨' : ' ⭕ 표시하기')) + '"' + (isFuture ? ' disabled' : '') + '>' +
+          '<span class="ws-wd">' + WD[d.getDay()] + '</span>' +
+          '<span class="ws-num">' + d.getDate() + '</span>' +
+          '<span class="ws-mark" aria-hidden="true">' + (on ? '⭕' : '') + '</span>' +
+        '</button>';
+      }).join('');
+      doneCount += stamped;
+      return '<div class="ws-item" data-worship-item="' + esc(it.preset_key || it.id) + '">' +
+        '<div class="ws-head"><span class="ws-name"><span aria-hidden="true">' + it.icon + '</span> ' + esc(it.name) + '</span>' +
+          '<span class="ws-meta">' + esc(weekdayText(it.days)) + (it.time ? ' · ' + esc(it.time) : '') + '</span></div>' +
+        '<div class="ws-days">' + cells + '</div>' +
+      '</div>';
+    }).join('');
+    var mon = parseYmd(weekDates[0]);
+    var sun = parseYmd(weekDates[6]);
+    var rangeTxt = (mon.getMonth() + 1) + '월 ' + mon.getDate() + '일 ~ ' + (sun.getMonth() + 1) + '월 ' + sun.getDate() + '일';
+    var html = '<section class="card worship-card" id="worship-card">' +
+      '<div class="card-head"><h2>⛪ 이번 주 나의 예배 생활</h2><span>이번 주 ⭕ ' + doneCount + '번</span></div>' +
+      '<p class="worship-sub">' + rangeTxt + ' · 참석한 날을 콕 눌러 ⭕ 표시해 보세요. 못한 날은 그냥 비워 두셔도 괜찮아요.</p>';
+    if (!items.length) {
+      html += '<div class="empty promise-empty"><span class="empty-emoji" aria-hidden="true">⛪</span><strong>켜 둔 예배가 없어요</strong><span>‘예배 구성하기’에서 우리 교회 예배를 켜 보세요.</span></div>';
+    } else {
+      html += '<div class="ws-list">' + blocks + '</div>';
+    }
+    html += '<div class="worship-actions">' +
+      '<button type="button" class="btn btn-secondary btn-small" data-action="open-sheet" data-sheet="worship_item">＋ 예배 직접 추가</button>' +
+      '<button type="button" class="btn btn-ghost btn-small" data-action="open-sheet" data-sheet="worship_config">⚙ 예배 구성하기</button>' +
+    '</div></section>';
+    return html;
+  }
+
+  // 예배/날짜 칸을 누르면 ⭕ 추가 · 다시 누르면 깔끔하게 취소 (못한 날은 아무 표시도 하지 않아요)
+  async function toggleWorshipStamp(itemId, date) {
+    var item = findWorshipItem(itemId);
+    if (!item || !item.is_enabled) return;
+    var ds = String(date || '');
+    if (ds > today()) { toast('아직 오지 않은 날이에요. 그날이 오면 ⭕ 표시할 수 있어요.'); return; }
+    if (item.days.indexOf(parseYmd(ds).getDay()) < 0) return;
+    var existing = null;
+    var logs = S.worship_logs || [];
+    for (var i = 0; i < logs.length; i++) {
+      if (logs[i].item_id === itemId && logs[i].worshipped_on === ds && logs[i].user_id === myId()) { existing = logs[i]; break; }
+    }
+    if (existing) {
+      await dbRemove('worship_logs', existing.id);
+      render();
+      toast('⭕ 표시를 지웠어요.');
+      return;
+    }
+    var realId = itemId;
+    if (item.is_preset && !item.row) {
+      // 기본 예배를 처음 누르면 이 기기의 설정 행을 하나 만들어 둡니다 (Supabase 에서도 진짜 id 가 생겨요)
+      var nowIso = new Date().toISOString();
+      var saved = await dbAdd('worship_items', {
+        id: uid('wi'), user_id: myId(), preset_key: item.preset_key, name: item.name, days: item.days, time: '',
+        is_preset: true, is_enabled: true, is_custom: false, is_sample: false, created_at: nowIso, updated_at: nowIso
+      });
+      realId = saved.id;
+    }
+    await dbAdd('worship_logs', {
+      id: uid('wlg'), user_id: myId(), item_id: realId, worshipped_on: ds, is_sample: false, created_at: new Date().toISOString()
+    });
+    var itemNow = findWorshipItem(realId);
+    render();
+    toast('⭕ ' + ((itemNow && itemNow.name) || item.name) + ' — 은혜로운 예배였길 바라요.');
+  }
+
+  /* ---------- 🧰 나의 하루 관리 (홈 바로가기) ---------- */
+
+  function todoSummary() {
+    var t = today();
+    var mine = (S.personal_todos || []).filter(function (x) { return x.user_id === myId(); });
+    var todayAll = mine.filter(function (x) { return x.todo_date === t; }).length;
+    var todayUndone = mine.filter(function (x) { return x.todo_date === t && !x.is_done; }).length;
+    var upCnt = mine.filter(function (x) { return x.todo_date > t && !x.is_done; }).length;
+    if (!todayAll && !upCnt) return '아직 할 일이 없어요 · 가볍게 시작해 보세요';
+    return '오늘 ' + todayUndone + '개' + (todayAll && todayUndone !== todayAll ? ' (완료 ' + (todayAll - todayUndone) + ')' : '') + ' · 예정 ' + upCnt + '개';
+  }
+
+  function notesSummary() {
+    var n = (S.personal_notes || []).filter(function (x) { return x.user_id === myId(); }).length;
+    return n ? '메모 ' + n + '개 · 최근 고친 순서' : '첫 메모를 적어 보세요';
+  }
+
+  function calSummary() {
+    var mk = monthKey(today());
+    var n = calEvents().filter(function (e) { return monthKey(e.event_date) === mk; }).length;
+    return '이번 달 일정 ' + n + '개 · 달력 보기';
+  }
+
+  function dayHubCard() {
+    return '<section class="card dayhub-card" id="dayhub-card">' +
+      '<div class="card-head"><h2>🧰 나의 하루 관리</h2><span>🔒 나만 보기</span></div>' +
+      '<div class="dayhub-list">' +
+        '<button type="button" class="dayhub-btn dh-sky" data-action="today-sub" data-sub="todos"><span class="dh-ico" aria-hidden="true">✅</span><span class="dh-text"><strong>오늘 할 일 · 일정</strong><span>' + esc(todoSummary()) + '</span></span><span class="dh-go" aria-hidden="true">›</span></button>' +
+        '<button type="button" class="dayhub-btn dh-gold" data-action="today-sub" data-sub="notes"><span class="dh-ico" aria-hidden="true">📝</span><span class="dh-text"><strong>나만의 메모장</strong><span>' + esc(notesSummary()) + '</span></span><span class="dh-go" aria-hidden="true">›</span></button>' +
+        '<button type="button" class="dayhub-btn dh-sage" data-action="today-sub" data-sub="calendar"><span class="dh-ico" aria-hidden="true">📅</span><span class="dh-text"><strong>우리 교회 일정표</strong><span>' + esc(calSummary()) + '</span></span><span class="dh-go" aria-hidden="true">›</span></button>' +
+      '</div>' +
+    '</section>';
+  }
+
+  /* ---------- ‘오늘’ 탭의 하위 화면 (뒤로 가기 한 번으로 홈) ---------- */
+
+  function subviewHead(title) {
+    return '<div class="subview-head">' +
+      '<button type="button" class="btn btn-ghost btn-small subview-back" data-action="today-sub" data-sub="main">← 오늘로</button>' +
+      '<h1 class="subview-title">' + title + '</h1>' +
+    '</div>';
+  }
+
+  function privacyNote(text) {
+    return '<div class="privacy-note"><span class="priv-badge">🔒 나만 보기</span><span>' + esc(text) + '</span></div>';
+  }
+
+  function viewTodaySub() {
+    if (ui.todaySub === 'todos') return todosView();
+    if (ui.todaySub === 'notes') return notesView();
+    if (ui.todaySub === 'calendar') return calendarView();
+    return viewToday();
+  }
+
+  /* ---------- ✅ 나의 오늘 할 일 · 개인 일정 (🔒 나만 보기) ---------- */
+
+  function myTodos() {
+    return (S.personal_todos || []).filter(function (x) { return x.user_id === myId(); });
+  }
+
+  function findTodo(id) {
+    var arr = S.personal_todos || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+
+  function todoSort(a, b) {
+    var da = a.todo_date || '', db = b.todo_date || '';
+    if (da !== db) return da.localeCompare(db);
+    var ta = a.todo_time || '99:99', tb = b.todo_time || '99:99';
+    if (ta !== tb) return ta.localeCompare(tb);
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  }
+
+  function todosFiltered() {
+    var t = today();
+    var mine = myTodos();
+    if (ui.todoFilter === 'upcoming') return mine.filter(function (x) { return x.todo_date > t && !x.is_done; }).sort(todoSort);
+    if (ui.todoFilter === 'done') return mine.filter(function (x) { return x.is_done; }).sort(function (a, b) { return String(b.done_at || b.todo_date || '').localeCompare(String(a.done_at || a.todo_date || '')); });
+    return mine.filter(function (x) { return x.todo_date === t; }).sort(todoSort);
+  }
+
+  function todoItemHtml(x) {
+    var t = today();
+    var overdue = !x.is_done && x.todo_date < t;
+    return '<article class="todo-item' + (x.is_done ? ' is-done' : '') + '" data-todo-id="' + esc(x.id) + '">' +
+      '<div class="todo-row">' +
+        '<button type="button" class="todo-check' + (x.is_done ? ' is-on' : '') + '" data-action="todo-toggle" data-id="' + esc(x.id) + '" aria-pressed="' + (x.is_done ? 'true' : 'false') + '" aria-label="' + (x.is_done ? '완료 표시 풀기' : '완료 표시하기') + '">' + (x.is_done ? '✓' : '') + '</button>' +
+        '<div class="todo-main">' +
+          '<h3 class="todo-title">' + esc(x.title) + '</h3>' +
+          '<div class="todo-meta">' +
+            '<span class="todo-date">📅 ' + esc(fmtMonthDayKo(x.todo_date)) + (overdue ? ' · 지난 날' : '') + '</span>' +
+            (x.todo_time ? '<span class="todo-time">🕘 ' + esc(x.todo_time) + '</span>' : '') +
+            (x.is_done ? '<span class="todo-badge">✓ 완료</span>' : '') +
+          '</div>' +
+          (x.memo ? '<p class="todo-memo">' + esc(x.memo) + '</p>' : '') +
+        '</div>' +
+      '</div>' +
+      '<div class="todo-acts">' +
+        '<button type="button" class="mini-btn" data-action="todo-edit" data-id="' + esc(x.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="personal_todos" data-id="' + esc(x.id) + '">삭제</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function todosView() {
+    var f = ui.todoFilter;
+    if (f !== 'today' && f !== 'upcoming' && f !== 'done') f = 'today';
+    var list = todosFiltered();
+    var html = subviewHead('✅ 오늘 할 일 · 개인 일정');
+    html += privacyNote('이 할 일과 개인 일정은 나만 볼 수 있고, 이 기기에만 저장돼요.');
+    html += chipRow(TODO_FILTERS, f, 'todo-filter', 'f');
+    html += '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="personal_todo">＋ 할 일 추가</button>';
+    if (!list.length) {
+      if (f === 'upcoming') html += emptyBox('🗓️', '예정된 할 일이 없어요', '‘＋ 할 일 추가’에서 날짜를 골라 적어 보세요.');
+      else if (f === 'done') html += emptyBox('✓', '완료한 할 일이 없어요', '할 일을 다 하셨으면 왼쪽 동그라미를 콕 눌러 완료 표시를 해 보세요.');
+      else html += emptyBox('✅', '오늘 할 일이 없어요', '작은 할 일 하나부터 가볍게 적어 보세요. 나만 볼 수 있어요.');
+    } else {
+      html += '<div class="todo-list">' + list.map(todoItemHtml).join('') + '</div>';
+    }
+    return html;
+  }
+
+  async function toggleTodo(id) {
+    var td = findTodo(id);
+    if (!td) return;
+    var next = !td.is_done;
+    var nowIso = new Date().toISOString();
+    await dbUpdate('personal_todos', id, { is_done: next, done_at: next ? nowIso : null, updated_at: nowIso });
+    render();
+    toast(next ? '✅ 완료! 오늘 할 일 하나를 해냈어요.' : '완료 표시를 풀었어요.');
+  }
+
+  /* ---------- 📝 나만의 메모장 (🔒 나만 보기) ---------- */
+
+  function myNotes() {
+    return (S.personal_notes || []).filter(function (x) { return x.user_id === myId(); });
+  }
+
+  function findNote(id) {
+    var arr = S.personal_notes || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+
+  function noteUpdated(n) { return n.updated_at || n.created_at || ''; }
+
+  // ISO 시각 문자열 → 이 기기의 날짜(YYYY-MM-DD). 화면에는 이 날짜로 보여 줍니다.
+  function isoDay(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso).slice(0, 10);
+    return ymd(d);
+  }
+
+  function notesSorted() {
+    return myNotes().slice().sort(function (a, b) { return String(noteUpdated(b)).localeCompare(String(noteUpdated(a))); });
+  }
+
+  function noteItemHtml(n) {
+    var title = String(n.title || '').trim() || '제목 없는 메모';
+    var hay = (title + ' ' + (n.body || '')).toLowerCase();
+    var day = isoDay(noteUpdated(n));
+    return '<article class="card note-item" data-note-id="' + esc(n.id) + '" data-search="' + esc(hay) + '">' +
+      '<div class="note-item-head"><h3 class="note-item-title">' + esc(title) + '</h3><span class="note-item-date">' + esc(day ? fmtMonthDayKo(day) : '') + ' 고침</span></div>' +
+      '<p class="note-item-body">' + esc(n.body || '') + '</p>' +
+      '<div class="note-item-acts">' +
+        '<button type="button" class="mini-btn" data-action="note-edit" data-id="' + esc(n.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="personal_notes" data-id="' + esc(n.id) + '">삭제</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function notesView() {
+    var list = notesSorted();
+    var q = String(ui.noteQuery || '');
+    var html = subviewHead('📝 나만의 메모장');
+    html += privacyNote('나만의 메모는 나만 볼 수 있고, 이 기기에만 저장돼요.');
+    if (!list.length) {
+      html += '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="personal_note">＋ 새 메모</button>';
+      html += emptyBox('📝', '아직 적은 메모가 없어요', '기도 제목, 설교 메모, 기억하고 싶은 말씀을 자유롭게 적어 보세요.');
+      return html;
+    }
+    html += '<div class="note-tools">' +
+      '<input class="form-input note-search" id="note-search" type="search" name="note_search" autocomplete="off" placeholder="🔍 메모 검색 (제목 · 내용)" aria-label="메모 검색" value="' + esc(q) + '">' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="personal_note">＋ 새 메모</button>' +
+    '</div>';
+    html += '<p class="note-count muted-small">모두 ' + list.length + '개 · 최근에 고친 순서예요.</p>';
+    html += '<div class="note-list" id="note-list">' + list.map(noteItemHtml).join('') + '</div>';
+    html += '<div class="empty note-search-empty" id="note-search-empty" style="display:none"><span class="empty-emoji" aria-hidden="true">🔍</span><strong>찾는 메모가 없어요</strong><span>다른 낱말로 검색해 보세요.</span></div>';
+    return html;
+  }
+
+  // 검색어에 맞는 메모 카드만 남깁니다 (화면을 다시 그리지 않아 입력 중에도 커서가 그대로예요)
+  function filterNoteList() {
+    var box = document.getElementById('note-list');
+    if (!box) return;
+    var q = String(ui.noteQuery || '').trim().toLowerCase();
+    var cards = box.querySelectorAll('.note-item');
+    var shown = 0;
+    for (var i = 0; i < cards.length; i++) {
+      var hay = String(cards[i].getAttribute('data-search') || '');
+      var ok = !q || hay.indexOf(q) >= 0;
+      cards[i].style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    }
+    var empty = document.getElementById('note-search-empty');
+    if (empty) empty.style.display = shown ? 'none' : '';
+  }
+
+  /* ---------- 📅 우리 교회 일정표 (달력) ---------- */
+
+  function calMonthStart() {
+    return (ui.calMonth && /^\d{4}-\d{2}$/.test(ui.calMonth)) ? ui.calMonth : monthKey(today());
+  }
+
+  function calEvents() {
+    var cm = community();
+    var myMk = myMokjangId();
+    return (S.church_events || []).filter(function (e) {
+      if (cm && e.community_id && e.community_id !== cm.id) return false;
+      if (e.scope === 'mokjang' && e.mokjang_id && myMk && e.mokjang_id !== myMk) return false;
+      return true;
+    });
+  }
+
+  function findChurchEvent(id) {
+    var arr = S.church_events || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+
+  function calSort(a, b) {
+    var da = a.event_date || '', db = b.event_date || '';
+    if (da !== db) return da.localeCompare(db);
+    var ta = a.event_time || '99:99', tb = b.event_time || '99:99';
+    if (ta !== tb) return ta.localeCompare(tb);
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  }
+
+  // 달력을 열 때: 달력이 비어 있으면 이번 달, 고른 날이 없으면 오늘(이번 달일 때)을 조용히 골라 둡니다.
+  function prepCal() {
+    var t = today();
+    if (!ui.calMonth || !/^\d{4}-\d{2}$/.test(ui.calMonth)) ui.calMonth = monthKey(t);
+    if (!ui.calSelectedDay && ui.calMonth === monthKey(t)) ui.calSelectedDay = t;
+  }
+
+  function calNav(delta) {
+    var mk = calMonthStart();
+    var y = parseInt(mk.slice(0, 4), 10), mo = parseInt(mk.slice(5, 7), 10);
+    var d = new Date(y, mo - 1 + delta, 1);
+    ui.calMonth = d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+    ui.calSelectedDay = (ui.calMonth === monthKey(today())) ? today() : '';
+    render();
+  }
+
+  function calGridHtml(mk, monthEvents) {
+    var y = parseInt(mk.slice(0, 4), 10), mo = parseInt(mk.slice(5, 7), 10);
+    var first = new Date(y, mo - 1, 1);
+    var daysInMonth = new Date(y, mo, 0).getDate();
+    var startWd = first.getDay();
+    var byDate = {};
+    monthEvents.forEach(function (e) { (byDate[e.event_date] = byDate[e.event_date] || []).push(e); });
+    var t = today();
+    var out = '';
+    for (var b = 0; b < startWd; b++) out += '<span class="cal-blank" aria-hidden="true"></span>';
+    for (var d = 1; d <= daysInMonth; d++) {
+      var ds = mk + '-' + pad2(d);
+      var wd = new Date(y, mo - 1, d).getDay();
+      var cnt = (byDate[ds] || []).length;
+      var cls = 'cal-day' + (cnt ? ' has-ev' : '') + (ds === t ? ' is-today' : '') + (ds === ui.calSelectedDay ? ' is-sel' : '') + (wd === 0 ? ' is-sun' : '') + (wd === 6 ? ' is-sat' : '');
+      out += '<button type="button" class="' + cls + '" data-action="cal-day" data-date="' + ds + '" aria-pressed="' + (ds === ui.calSelectedDay ? 'true' : 'false') + '" aria-label="' + esc(fmtMonthDayKo(ds) + (cnt ? ' · 일정 ' + cnt + '개' : '')) + '">' +
+        '<span class="cal-num">' + d + '</span>' +
+        '<span class="cal-dot' + (cnt ? ' is-on' : '') + '" aria-hidden="true">' + (cnt ? '●' : '') + '</span>' +
+      '</button>';
+    }
+    return out;
+  }
+
+  function calEventRow(e) {
+    var mine = (e.user_id === myId() || e.is_sample);
+    return '<article class="cal-ev' + (e.is_sample ? ' is-sample' : '') + '" data-event-id="' + esc(e.id) + '">' +
+      '<div class="cal-ev-top">' +
+        '<span class="cal-ev-date">📅 ' + esc(fmtMonthDayKo(e.event_date)) + '</span>' +
+        (e.event_time ? '<span class="cal-ev-time">🕘 ' + esc(e.event_time) + '</span>' : '') +
+        '<span class="cal-ev-scope">' + (e.scope === 'mokjang' ? '🏡 우리 ' + grpEsc() : '⛪ 우리 교회 전체') + '</span>' +
+        (e.is_sample ? '<span class="sample-chip">예시</span>' : '') +
+      '</div>' +
+      '<h3 class="cal-ev-title">' + esc(e.title) + '</h3>' +
+      (e.memo ? '<p class="cal-ev-memo">' + esc(e.memo) + '</p>' : '') +
+      (mine ? '<div class="cal-ev-acts">' +
+        '<button type="button" class="mini-btn" data-action="church-event-edit" data-id="' + esc(e.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="church_events" data-id="' + esc(e.id) + '">삭제</button>' +
+      '</div>' : '') +
+    '</article>';
+  }
+
+  function churchCalendarHtml() {
+    prepCal();
+    var mk = calMonthStart();
+    var y = parseInt(mk.slice(0, 4), 10), mo = parseInt(mk.slice(5, 7), 10);
+    var monthEvents = calEvents().filter(function (e) { return monthKey(e.event_date) === mk; }).sort(calSort);
+    var sel = (ui.calSelectedDay && monthKey(ui.calSelectedDay) === mk) ? ui.calSelectedDay : '';
+    var selEvents = sel ? monthEvents.filter(function (e) { return e.event_date === sel; }) : [];
+
+    var html = '<section class="card cal-card" id="cal-card">' +
+      '<div class="cal-nav">' +
+        '<button type="button" class="cal-nav-btn" data-action="cal-nav" data-delta="-1" aria-label="이전 달">&lt;</button>' +
+        '<strong class="cal-title" id="cal-title">' + y + '년 ' + mo + '월</strong>' +
+        '<button type="button" class="cal-nav-btn" data-action="cal-nav" data-delta="1" aria-label="다음 달">&gt;</button>' +
+      '</div>' +
+      '<div class="cal-wd-row" aria-hidden="true"><span class="is-sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="is-sat">토</span></div>' +
+      '<div class="cal-grid" role="group" aria-label="' + y + '년 ' + mo + '월 달력">' + calGridHtml(mk, monthEvents) + '</div>' +
+      '<div class="cal-foot">' +
+        '<span class="cal-legend"><span class="cal-dot is-on" aria-hidden="true">●</span> 일정이 있는 날</span>' +
+        '<button type="button" class="mini-btn cal-today-btn" data-action="cal-today">오늘로</button>' +
+      '</div>' +
+    '</section>';
+
+    html += '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="church_event">＋ 일정 추가</button>';
+
+    if (sel) {
+      html += '<section class="cal-day-sec">' +
+        '<h2 class="section-title">📌 ' + esc(fmtMonthDayKo(sel)) + ' 일정</h2>' +
+        (selEvents.length ? '<div class="cal-ev-list">' + selEvents.map(calEventRow).join('') + '</div>'
+          : '<p class="cal-none">이 날에는 일정이 없어요. 위의 ‘＋ 일정 추가’로 더해 보세요.</p>') +
+      '</section>';
+    }
+
+    html += '<section class="cal-month-sec">' +
+      '<h2 class="section-title">🗓️ ' + mo + '월 전체 일정 <small class="cal-cnt">' + monthEvents.length + '개</small></h2>' +
+      (monthEvents.length ? '<div class="cal-ev-list">' + monthEvents.map(calEventRow).join('') + '</div>'
+        : emptyBox('📅', '이 달에는 아직 일정이 없어요', '‘＋ 일정 추가’로 우리 교회 · 우리 목장 일정을 적어 보세요.')) +
+    '</section>';
+
+    return html;
+  }
+
+  function calendarView() {
+    var html = subviewHead('📅 우리 교회 일정표');
+    html += '<p class="subview-sub">우리 교회 전체 일정과 우리 ' + grpEsc() + ' 일정을 함께 봐요. 일정이 있는 날에는 달력에 점(●)이 찍혀요.</p>';
+    html += churchCalendarHtml();
+    return html;
+  }
+
+  /* ===========================================================================
      6. 바텀 시트(입력 폼)
      =========================================================================== */
 
@@ -2715,6 +3352,12 @@
     if (type === 'promise') return '📜 주님과의 약속 담기';
     if (type === 'answered') return '✨ 응답됐어요!';
     if (type === 'together') return '🕊️ 함께 기도하는 약속 시간';
+    // ── v0.2.4 ──
+    if (type === 'worship_config') return '⚙ 예배 구성하기';
+    if (type === 'worship_item') return (ui.sheetCtx && ui.sheetCtx.id) ? '✝️ 예배 고치기' : '✝️ 예배 직접 추가';
+    if (type === 'church_event') return (ui.sheetCtx && ui.sheetCtx.id) ? '📅 일정 고치기' : '📅 일정 추가';
+    if (type === 'personal_todo') return (ui.sheetCtx && ui.sheetCtx.id) ? '✅ 할 일 고치기' : '✅ 할 일 추가';
+    if (type === 'personal_note') return (ui.sheetCtx && ui.sheetCtx.id) ? '📝 메모 고치기' : '📝 새 메모';
     if (type === 'community') {
       if (ui.sheetCtx && ui.sheetCtx.mode === 'join') return '⛪ 공동체 초대코드로 참여';
       return (ui.sheetCtx && ui.sheetCtx.welcome) ? '🙌 반가워요! 우리 교회 · 공동체를 알려 주세요' : '⛪ 우리 교회 · 공동체 설정';
@@ -2735,6 +3378,11 @@
     if (type === 'promise') return '내 홈에 담기';
     if (type === 'answered') return '응답 저장';
     if (type === 'together') return '저장';
+    if (type === 'worship_config') return '저장';
+    if (type === 'worship_item') return '예배 저장';
+    if (type === 'church_event') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '일정 추가';
+    if (type === 'personal_todo') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '할 일 추가';
+    if (type === 'personal_note') return '메모 저장';
     if (type === 'community') {
       if (ui.sheetCtx && ui.sheetCtx.mode === 'join') return '참여하기';
       return (ui.sheetCtx && ui.sheetCtx.welcome) ? '시작하기' : '저장';
@@ -2949,6 +3597,105 @@
     return [m[1], m[2]];
   }
 
+  /* ---------- v0.2.4 시트 필드 ---------- */
+
+  // ⚙ 예배 구성하기 — 우리 교회에 있는 예배만 켜고 끄기 · 새벽기도 요일 · 직접 추가한 예배 고치기/삭제
+  function worshipConfigFields() {
+    var all = worshipItemsAll();
+    var presets = all.filter(function (w) { return w.is_preset; });
+    var customs = all.filter(function (w) { return w.is_custom; });
+    var dawn = presets.filter(function (p) { return p.preset_key === 'dawn'; })[0];
+    var dawnCur = dawn ? dawnChoiceFor(dawn.days) : 'monfri';
+    var html = '<p class="form-help">우리 교회에 있는 예배만 체크해 두세요. 체크를 끄면 홈의 ‘이번 주 나의 예배 생활’에서 조용히 빠집니다.</p>' +
+      '<div class="wcfg-list">' + presets.map(function (p) {
+        return '<label class="wcfg-row"><input type="checkbox" name="en_' + p.preset_key + '" value="1"' + (p.is_enabled ? ' checked' : '') + '>' +
+          '<span class="wcfg-ico" aria-hidden="true">' + p.icon + '</span>' +
+          '<span class="wcfg-main"><strong>' + esc(p.name) + '</strong><span>' + esc(weekdayText(p.days)) + (p.time ? ' · ' + esc(p.time) : '') + '</span></span></label>';
+      }).join('') + '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-wcfg-dawn">새벽기도 요일</label>' +
+        '<select class="form-select" id="f-wcfg-dawn" name="dawn_days">' +
+          DAWN_DAY_OPTIONS.map(function (o) {
+            return '<option value="' + o.key + '"' + (o.key === dawnCur ? ' selected' : '') + '>' + esc(o.label) + '</option>';
+          }).join('') +
+        '</select>' +
+        '<p class="form-help">새벽기도는 ‘월~금 · 월~토 · 매일’ 중에서 고를 수 있어요.</p></div>' +
+      '<div class="form-row"><span class="form-label">✝️ 직접 추가한 예배</span>' +
+        (customs.length ? '<div class="wcfg-customs">' + customs.map(function (c) {
+          return '<div class="wcfg-custom">' +
+            '<span class="wcfg-main"><strong>' + esc(c.name) + '</strong><span>' + esc(weekdayText(c.days)) + (c.time ? ' · ' + esc(c.time) : '') + '</span></span>' +
+            '<button type="button" class="mini-btn" data-action="open-sheet" data-sheet="worship_item" data-id="' + esc(c.id) + '" data-from="config">고치기</button>' +
+            '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="worship_items" data-id="' + esc(c.id) + '">삭제</button>' +
+          '</div>';
+        }).join('') + '</div>' : '<p class="muted-small">아직 직접 추가한 예배가 없어요. 아래 버튼으로 더해 보세요.</p>') +
+      '</div>' +
+      '<button type="button" class="btn btn-secondary btn-block" data-action="open-sheet" data-sheet="worship_item" data-from="config">＋ 예배 직접 추가</button>';
+    return html;
+  }
+
+  // ✝️ 예배 직접 추가 / 고치기
+  function worshipItemFields(ctx) {
+    var item = ctx.id ? findWorshipItem(ctx.id) : null;
+    var days = item ? item.days : [0];
+    return '<div class="form-row"><label class="form-label" for="f-wi-name">예배 이름 (필수)</label>' +
+        '<input class="form-input" id="f-wi-name" type="text" name="name" maxlength="30" placeholder="예) 청년부 수요 예배 · 토요 기도회" value="' + esc(item ? item.name : '') + '"></div>' +
+      '<div class="form-row"><span class="form-label">예배하는 요일 <span class="opt">(하나 이상)</span></span>' +
+        '<div class="weekday-chips" role="group" aria-label="예배 요일">' +
+        WEEKDAY_CHOICES.map(function (w) {
+          var on = days.indexOf(w.v) >= 0;
+          return '<label class="wd-chip"><input type="checkbox" name="days" value="' + w.v + '"' + (on ? ' checked' : '') + '><span>' + w.label + '</span></label>';
+        }).join('') + '</div></div>' +
+      '<div class="form-row"><label class="form-label" for="f-wi-time">시간 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-wi-time" type="time" name="time" value="' + esc(item ? (item.time || '') : '') + '">' +
+        '<p class="form-help">시간을 비워 두어도 괜찮아요.</p></div>';
+  }
+
+  // 📅 일정 추가 / 고치기
+  function churchEventFields(ctx) {
+    var ev = ctx.id ? findChurchEvent(ctx.id) : null;
+    var defDate = ev ? ev.event_date : (ui.calSelectedDay || today());
+    var scope = ev ? ev.scope : 'church';
+    var hasMk = !!myMokjang();
+    return '<div class="form-row"><label class="form-label" for="f-ce-date">날짜 (필수)</label>' +
+        '<input class="form-input" id="f-ce-date" type="date" name="event_date" value="' + esc(defDate) + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-ce-time">시간 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-ce-time" type="time" name="event_time" value="' + esc(ev ? (ev.event_time || '') : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-ce-title">일정 제목 (필수)</label>' +
+        '<input class="form-input" id="f-ce-title" type="text" name="title" maxlength="60" placeholder="예) 신년 특별 새벽기도회 · 금요 목장 모임" value="' + esc(ev ? ev.title : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-ce-scope">누구와 함께 보나요?</label>' +
+        '<select class="form-select" id="f-ce-scope" name="scope">' +
+          '<option value="church"' + (scope === 'church' ? ' selected' : '') + '>⛪ 우리 교회 전체</option>' +
+          '<option value="mokjang"' + (scope === 'mokjang' ? ' selected' : '') + (hasMk ? '' : ' disabled') + '>🏡 우리 ' + grpEsc() + (hasMk ? '' : ' (' + grpEsc() + ' 참여 후)') + '</option>' +
+        '</select></div>' +
+      '<div class="form-row"><label class="form-label" for="f-ce-memo">메모 · 장소 <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-ce-memo" name="memo" maxlength="200" placeholder="예) 본당 · 준비물: 성경책">' + esc(ev ? (ev.memo || '') : '') + '</textarea></div>' +
+      '<p class="form-help">🛡️ 계좌번호·헌금 안내 문구는 일정에 적을 수 없어요. 날짜와 장소만 알려 주세요.</p>';
+  }
+
+  // ✅ 할 일 추가 / 고치기 (🔒 나만 보기)
+  function personalTodoFields(ctx) {
+    var td = ctx.id ? findTodo(ctx.id) : null;
+    var defDate = td ? td.todo_date : (ctx.date || today());
+    return '<div class="form-row"><label class="form-label" for="f-td-date">날짜</label>' +
+        '<input class="form-input" id="f-td-date" type="date" name="todo_date" value="' + esc(defDate) + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-td-time">시간 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-td-time" type="time" name="todo_time" value="' + esc(td ? (td.todo_time || '') : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-td-title">할 일 (필수)</label>' +
+        '<input class="form-input" id="f-td-title" type="text" name="title" maxlength="80" placeholder="예) 출근 · 은행 방문 · 거래처 미팅" value="' + esc(td ? td.title : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-td-memo">짧은 메모 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-td-memo" type="text" name="memo" maxlength="200" placeholder="예) 3시까지 · 준비물 챙기기" value="' + esc(td ? (td.memo || '') : '') + '"></div>' +
+      '<p class="form-help">🔒 이 할 일은 <b>나만 보기</b> — 나만 볼 수 있고 이 기기에만 저장돼요.</p>';
+  }
+
+  // 📝 새 메모 / 메모 고치기 (🔒 나만 보기)
+  function personalNoteFields(ctx) {
+    var pn = ctx.id ? findNote(ctx.id) : null;
+    return '<div class="form-row"><label class="form-label" for="f-pn-title">제목 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-pn-title" type="text" name="title" maxlength="60" placeholder="예) 주일 설교 메모 · 기도 제목" value="' + esc(pn ? (pn.title || '') : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-pn-body">내용 (필수)</label>' +
+        '<textarea class="form-textarea" id="f-pn-body" name="body" maxlength="2000" rows="6" placeholder="자유롭게 적어 보세요.">' + esc(pn ? (pn.body || '') : '') + '</textarea></div>' +
+      '<p class="form-help">🔒 이 메모는 <b>나만 보기</b> — 나만 볼 수 있고 이 기기에만 저장돼요.</p>';
+  }
+
   function sheetFields(type, ctx) {
     // ── Phase 2 시트 ──
     if (type === 'promise') return promiseFields(ctx || {});
@@ -2972,6 +3719,13 @@
           '<input class="form-input" id="f-tg-time" type="text" name="together_time" maxlength="40" value="' + esc(Prefs.data.together_time || '밤 9시 5분 기도') + '" placeholder="예) 밤 9시 5분 기도"></div>' +
         '<p class="form-help">예) ‘밤 9시 5분 기도’, ‘수요일 저녁 8시’. 우리 모임이 함께 기도하기로 정한 시간을 적어 두세요. 이 기기에만 저장돼요.</p>';
     }
+
+    // ── v0.2.4 시트 ──
+    if (type === 'worship_config') return worshipConfigFields();
+    if (type === 'worship_item') return worshipItemFields(ctx || {});
+    if (type === 'church_event') return churchEventFields(ctx || {});
+    if (type === 'personal_todo') return personalTodoFields(ctx || {});
+    if (type === 'personal_note') return personalNoteFields(ctx || {});
 
     if (type === 'bible') {
       ref3Touched['f'] = false;
@@ -3477,6 +4231,171 @@
       return;
     }
 
+    // ── v0.2.4 제출 처리 ──
+    if (type === 'worship_config') {
+      var wNow = new Date().toISOString();
+      var dawnDays = [1, 2, 3, 4, 5];
+      var dawnVal = val('dawn_days');
+      for (var dci = 0; dci < DAWN_DAY_OPTIONS.length; dci++) {
+        if (DAWN_DAY_OPTIONS[dci].key === dawnVal) dawnDays = DAWN_DAY_OPTIONS[dci].days.slice();
+      }
+      for (var wpi = 0; wpi < WORSHIP_PRESETS.length; wpi++) {
+        var pdef = WORSHIP_PRESETS[wpi];
+        var wEn = fd.get('en_' + pdef.key) === '1';
+        var wDays = pdef.key === 'dawn' ? dawnDays : pdef.days.slice();
+        var wEx = null;
+        var wMine = (S.worship_items || []).filter(function (w) { return w.user_id === myId() && w.is_preset && w.preset_key === pdef.key; });
+        if (wMine.length) wEx = wMine[0];
+        if (wEx) {
+          var wOldDays = (wEx.days || []).map(Number).slice().sort(function (a, b) { return a - b; });
+          var wNewDays = wDays.slice().sort(function (a, b) { return a - b; });
+          if ((wEx.is_enabled !== false) !== wEn || JSON.stringify(wOldDays) !== JSON.stringify(wNewDays)) {
+            await dbUpdate('worship_items', wEx.id, { is_enabled: wEn, days: wDays, updated_at: wNow });
+          }
+        } else {
+          await dbAdd('worship_items', {
+            id: uid('wi'), user_id: myId(), preset_key: pdef.key, name: pdef.name, days: wDays, time: '',
+            is_preset: true, is_enabled: wEn, is_custom: false, is_sample: false, created_at: wNow, updated_at: wNow
+          });
+        }
+      }
+      closeSheet(); render();
+      toast('⚙ 예배 구성을 저장했어요. 이번 주 예배 생활에 바로 보여요.');
+      return;
+    }
+
+    if (type === 'worship_item') {
+      var wiName = val('name');
+      if (!wiName) throw new Error('예배 이름을 적어 주세요. 예) 청년부 수요 예배');
+      if (wiName.length > 30) throw new Error('예배 이름은 30자 이내로 적어 주세요.');
+      var wiDays = fd.getAll('days').map(function (x) { return Number(x); }).filter(function (x) { return !isNaN(x) && x >= 0 && x <= 6; });
+      wiDays = wiDays.filter(function (x, i, a) { return a.indexOf(x) === i; }).sort(function (a, b) { return a - b; });
+      if (!wiDays.length) throw new Error('예배하는 요일을 하나 이상 골라 주세요.');
+      var wiTime = val('time');
+      if (wiTime && !/^\d{2}:\d{2}$/.test(wiTime)) wiTime = '';
+      var wiCtx = ui.sheetCtx || {};
+      var wiNow = new Date().toISOString();
+      if (wiCtx.id) {
+        var wiRow = findWorshipItem(wiCtx.id);
+        if (!wiRow || !wiRow.is_custom) throw new Error('이 예배는 고칠 수 없어요.');
+        await dbUpdate('worship_items', wiRow.id, { name: wiName, days: wiDays, time: wiTime, updated_at: wiNow });
+        closeSheet();
+        if (wiCtx.from === 'config') openSheet('worship_config', {});
+        render();
+        toast('✝️ 예배를 고쳤어요.');
+        return;
+      }
+      await dbAdd('worship_items', {
+        id: uid('wi'), user_id: myId(), preset_key: '', name: wiName, days: wiDays, time: wiTime,
+        is_preset: false, is_enabled: true, is_custom: true, is_sample: false, created_at: wiNow, updated_at: wiNow
+      });
+      closeSheet();
+      if (wiCtx.from === 'config') openSheet('worship_config', {});
+      render();
+      toast('✝️ ‘' + wiName + '’ 예배를 추가했어요.');
+      return;
+    }
+
+    if (type === 'church_event') {
+      var ceDate = val('event_date');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(ceDate)) throw new Error('날짜를 골라 주세요.');
+      var ceTitle = val('title');
+      if (!ceTitle) throw new Error('일정 제목을 적어 주세요. 예) 신년 특별 새벽기도회');
+      if (ceTitle.length > 60) throw new Error('일정 제목은 60자 이내로 적어 주세요.');
+      var ceTime = val('event_time');
+      if (ceTime && !/^\d{2}:\d{2}$/.test(ceTime)) ceTime = '';
+      var ceMk = myMokjang();
+      var ceScope = val('scope') === 'mokjang' ? (ceMk ? 'mokjang' : 'church') : 'church';
+      var ceMemo = val('memo').slice(0, 200);
+      if (looksLikeMoneyRequest([ceTitle, ceMemo].join(' '))) {
+        throw new Error('계좌번호·헌금 안내 문구는 일정에 적을 수 없어요. 날짜와 장소만 알려 주세요.');
+      }
+      var ceNow = new Date().toISOString();
+      var ceCtx = ui.sheetCtx || {};
+      if (ceCtx.id) {
+        var ceRow = findChurchEvent(ceCtx.id);
+        if (!ceRow) throw new Error('일정을 찾지 못했어요.');
+        if (!(ceRow.user_id === myId() || ceRow.is_sample)) throw new Error('내가 올린 일정만 고칠 수 있어요.');
+        await dbUpdate('church_events', ceRow.id, {
+          event_date: ceDate, event_time: ceTime, title: ceTitle, scope: ceScope,
+          mokjang_id: ceScope === 'mokjang' ? ceMk.id : null, memo: ceMemo, updated_at: ceNow
+        });
+        ui.calMonth = ceDate.slice(0, 7);
+        ui.calSelectedDay = ceDate;
+        closeSheet(); render();
+        toast('📅 일정을 고쳤어요.');
+        return;
+      }
+      await dbAdd('church_events', {
+        id: uid('ce'), user_id: myId(), community_id: (S.profile.community_id || null),
+        mokjang_id: ceScope === 'mokjang' ? ceMk.id : null, scope: ceScope,
+        event_date: ceDate, event_time: ceTime, title: ceTitle, memo: ceMemo,
+        is_sample: false, created_at: ceNow, updated_at: ceNow
+      });
+      ui.calMonth = ceDate.slice(0, 7);
+      ui.calSelectedDay = ceDate;
+      closeSheet(); render();
+      toast('📅 ‘' + ceTitle + '’ 일정을 추가했어요.');
+      return;
+    }
+
+    if (type === 'personal_todo') {
+      var tdDate = val('todo_date');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tdDate)) throw new Error('날짜를 골라 주세요.');
+      var tdTitle = val('title');
+      if (!tdTitle) throw new Error('할 일을 적어 주세요. 예) 출근 · 은행 방문 · 거래처 미팅');
+      if (tdTitle.length > 80) throw new Error('할 일은 80자 이내로 적어 주세요.');
+      var tdTime = val('todo_time');
+      if (tdTime && !/^\d{2}:\d{2}$/.test(tdTime)) tdTime = '';
+      var tdMemo = val('memo').slice(0, 200);
+      var tdNow = new Date().toISOString();
+      var tdCtx = ui.sheetCtx || {};
+      if (tdCtx.id) {
+        var tdRow = findTodo(tdCtx.id);
+        if (!tdRow) throw new Error('할 일을 찾지 못했어요.');
+        if (tdRow.user_id !== myId()) throw new Error('내가 적은 할 일만 고칠 수 있어요.');
+        await dbUpdate('personal_todos', tdRow.id, { todo_date: tdDate, todo_time: tdTime, title: tdTitle, memo: tdMemo, updated_at: tdNow });
+        ui.todoFilter = tdRow.is_done ? 'done' : (tdDate > today() ? 'upcoming' : 'today');
+        closeSheet(); render();
+        toast('✅ 할 일을 고쳤어요.');
+        return;
+      }
+      await dbAdd('personal_todos', {
+        id: uid('td'), user_id: myId(), todo_date: tdDate, todo_time: tdTime, title: tdTitle, memo: tdMemo,
+        is_done: false, done_at: null, is_sample: false, created_at: tdNow, updated_at: tdNow
+      });
+      ui.todoFilter = tdDate > today() ? 'upcoming' : 'today';
+      closeSheet(); render();
+      toast('✅ 할 일을 추가했어요. 이 할 일은 나만 볼 수 있어요.');
+      return;
+    }
+
+    if (type === 'personal_note') {
+      var pnBody = val('body');
+      if (!pnBody) throw new Error('메모 내용을 적어 주세요.');
+      if (pnBody.length > 2000) pnBody = pnBody.slice(0, 2000);
+      var pnTitle = val('title').slice(0, 60);
+      var pnNow = new Date().toISOString();
+      var pnCtx = ui.sheetCtx || {};
+      ui.noteQuery = '';
+      if (pnCtx.id) {
+        var pnRow = findNote(pnCtx.id);
+        if (!pnRow) throw new Error('메모를 찾지 못했어요.');
+        if (pnRow.user_id !== myId()) throw new Error('내가 적은 메모만 고칠 수 있어요.');
+        await dbUpdate('personal_notes', pnRow.id, { title: pnTitle, body: pnBody, updated_at: pnNow });
+        closeSheet(); render();
+        toast('📝 메모를 고쳤어요.');
+        return;
+      }
+      await dbAdd('personal_notes', {
+        id: uid('pn'), user_id: myId(), title: pnTitle, body: pnBody,
+        is_sample: false, created_at: pnNow, updated_at: pnNow
+      });
+      closeSheet(); render();
+      toast('📝 새 메모를 저장했어요. 이 메모는 나만 볼 수 있어요.');
+      return;
+    }
+
     throw new Error('알 수 없는 입력이에요.');
   }
 
@@ -3507,6 +4426,7 @@
   function setTab(tab) {
     if (['today', 'word', 'prayer', 'mokjang', 'mission'].indexOf(tab) < 0) return;
     ui.tab = tab;
+    ui.todaySub = 'main';    // 탭을 옮기면 ‘오늘’은 언제나 홈부터
     try { sessionStorage.setItem(TAB_KEY, tab); } catch (e) { /* ignore */ }
     render();
     window.scrollTo(0, 0);
@@ -3582,10 +4502,17 @@
     var labels = {
       bible_logs: '이 말씀 읽기 기록', transcription_logs: '이 필사 기록', prayer_requests: '이 기도 제목',
       study_links: '이 링크', mission_updates: '이 선교 소식', worship_links: '이 찬양 링크',
-      promise_items: '이 주님과의 약속', gratitude_notes: '이 감사 한 줄', encouragement_notes: '이 응원 쪽지', stamp_logs: '이 도장'
+      promise_items: '이 주님과의 약속', gratitude_notes: '이 감사 한 줄', encouragement_notes: '이 응원 쪽지', stamp_logs: '이 도장',
+      worship_items: '이 예배', church_events: '이 일정', personal_todos: '이 할 일', personal_notes: '이 메모'
+    };
+    var calm = {
+      worship_items: '이 예배를 지울까요? 이 예배에 찍은 ⭕ 표시도 함께 지워져요.',
+      church_events: '이 일정을 지울까요?',
+      personal_todos: '이 할 일을 지울까요?',
+      personal_notes: '이 메모를 지울까요? 지운 메모는 되돌릴 수 없어요.'
     };
     var label = labels[collection] || '이 항목';
-    if (!window.confirm(label + '을(를) 삭제할까요?')) return;
+    if (!window.confirm(calm[collection] || (label + '을(를) 삭제할까요?'))) return;
     await dbRemove(collection, id);
 
     // 로컬 저장소에는 외래키 자동삭제가 없으므로 딸린 아멘·댓글을 함께 정리
@@ -3606,7 +4533,12 @@
       var sts = (S.stamp_logs || []).filter(function (s) { return s.item_id === id; });
       for (i = 0; i < sts.length; i++) await dbRemove('stamp_logs', sts[i].id);
     }
+    if (collection === 'worship_items') {
+      var wls = (S.worship_logs || []).filter(function (l) { return l.item_id === id; });
+      for (i = 0; i < wls.length; i++) await dbRemove('worship_logs', wls[i].id);
+    }
     render();
+    if (ui.sheet === 'worship_config') renderSheet();
     toast('삭제했어요.');
   }
 
@@ -3845,7 +4777,7 @@
     applyPrefs();
     setBrand();
     var html;
-    if (ui.tab === 'today') html = viewToday();
+    if (ui.tab === 'today') html = (ui.todaySub && ui.todaySub !== 'main') ? viewTodaySub() : viewToday();
     else if (ui.tab === 'word') html = viewWord();
     else if (ui.tab === 'prayer') html = viewPrayer();
     else if (ui.tab === 'mokjang') html = viewMokjang();
@@ -3859,6 +4791,7 @@
       if (on) tabs[i].setAttribute('aria-current', 'page'); else tabs[i].removeAttribute('aria-current');
     }
     if (ui.tab === 'prayer') paintTimer();
+    if (ui.tab === 'today' && ui.todaySub === 'notes') filterNoteList();
   }
 
   function toast(msg) {
@@ -3893,7 +4826,8 @@
           share: el.getAttribute('data-share') || undefined,
           mode: el.getAttribute('data-mode') || undefined,
           welcome: el.getAttribute('data-welcome') || undefined,
-          id: el.getAttribute('data-id') || undefined
+          id: el.getAttribute('data-id') || undefined,
+          from: el.getAttribute('data-from') || undefined
         });
         return;
       }
@@ -3938,6 +4872,23 @@
       if (action === 'open-album') { e.preventDefault(); openSheet('album', {}); return; }
       if (action === 'album-save') { saveAlbumImage(); return; }
       if (action === 'empathy') { run(function () { return toggleEmpathy(el.getAttribute('data-id')); }); return; }
+      // ── v0.2.4 동작 ──
+      if (action === 'today-sub') {
+        ui.todaySub = el.getAttribute('data-sub') || 'main';
+        if (ui.todaySub === 'calendar') prepCal();
+        render();
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (action === 'worship-stamp') { run(function () { return toggleWorshipStamp(el.getAttribute('data-id'), el.getAttribute('data-date')); }); return; }
+      if (action === 'cal-nav') { calNav(Number(el.getAttribute('data-delta')) || 0); return; }
+      if (action === 'cal-day') { ui.calSelectedDay = el.getAttribute('data-date'); render(); return; }
+      if (action === 'cal-today') { ui.calMonth = monthKey(today()); ui.calSelectedDay = today(); render(); return; }
+      if (action === 'church-event-edit') { openSheet('church_event', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'todo-filter') { ui.todoFilter = el.getAttribute('data-f') || 'today'; render(); return; }
+      if (action === 'todo-toggle') { run(function () { return toggleTodo(el.getAttribute('data-id')); }); return; }
+      if (action === 'todo-edit') { openSheet('personal_todo', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'note-edit') { openSheet('personal_note', { id: el.getAttribute('data-id') }); return; }
       if (action === 'answer-cancel') { run(function () { return cancelAnswer(el.getAttribute('data-id')); }); return; }
       if (action === 'together-toggle') { toggleTogether(); return; }
       if (action === 'encourage') { run(function () { return sendEncouragement(el.getAttribute('data-to-user'), el.getAttribute('data-to-name'), el.getAttribute('data-mokjang')); }); return; }
@@ -3997,6 +4948,12 @@
 
     // 절 입력칸에 숫자를 치는 동안에도 미리보기가 바로 바뀌게 (v0.2.3)
     document.addEventListener('input', function (e) {
+      // v0.2.4: 메모장 검색어를 치는 동안 바로 걸러 보여 줌
+      if (e.target && e.target.id === 'note-search') {
+        ui.noteQuery = e.target.value || '';
+        filterNoteList();
+        return;
+      }
       var hit = ref3EventMatch(e.target, 'input');
       if (hit) ref3Sync(hit[0], hit[1]);
     });

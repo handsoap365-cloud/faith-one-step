@@ -1,5 +1,5 @@
 -- =============================================================================
---  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.1)
+--  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.4)
 --  (멀티 교회 · 멀티 공동체 템플릿: 교회/모임마다 communities 행 하나로 완전히 분리)
 -- -----------------------------------------------------------------------------
 --  사용법
@@ -17,6 +17,8 @@
 --           └─ mokjang_members, 기도·필사·선교·찬양·라이브 링크 …
 --      └─ 2차: promise_items(주님과의 약속) · stamp_logs(참 잘했어요 도장) · gratitude_notes(오늘 한 줄)
 --              encouragement_notes(몰래 응원 쪽지) · prayer_empathy(저도 그랬어요) · reflections(회고, 선택)
+--      └─ v0.2.4: worship_items(예배 구성) · worship_logs(⭕ 예배 출석) · church_events(우리 교회 일정표)
+--              personal_todos(✅ 나만의 할 일) · personal_notes(📝 나만의 메모장)
 --
 --  ⚠ 보안의 핵심은 아래 RLS(Row Level Security) 정책입니다.
 --     · '나만 보기(private)' 기도 제목은 본인만 읽을 수 있습니다.
@@ -27,6 +29,8 @@
 --     · 기도 응답(answered_at · answered_note)은 기존 prayer_requests 행의 컬럼이라
 --       원래 공개 범위(visibility)와 RLS 를 그대로 따릅니다. 응답 저장·취소는 글쓴이 본인만.
 --     · 몰래 응원 쪽지(encouragement_notes)는 보낸 사람과 받은 사람만 읽습니다.
+--     · v0.2.4 의 예배 생활(worship_items·worship_logs) · 개인 할 일(personal_todos) · 개인 메모(personal_notes)는
+--       철저히 본인만 읽고 씁니다. 교회 일정표(church_events)는 같은 공동체 성도가 함께 읽고, 만든 사람·목자만 고치고 지웁니다.
 --     · 모든 글은 community_id 로 격리되어 다른 교회·공동체에서는 보이지 않습니다.
 --     · 초대코드 조회·공동체/목장 생성은 SECURITY DEFINER 함수로만 가능해서,
 --       초대코드 목록이 밖으로 새지 않습니다.
@@ -336,6 +340,81 @@ create table if not exists public.reflections (
   unique (user_id, kind, period_key)
 );
 
+-- ── v0.2.4 ────────────────────────────────────────────────────────────────
+-- ⛪ 이번 주 나의 예배 생활 — 예배 항목(기본 예배 켜기/끄기 · 새벽기도 요일 · 직접 추가)과 ⭕ 표시
+-- (철저히 나만 보기: 아래 RLS 가 user_id = auth.uid() 만 허용합니다)
+create table if not exists public.worship_items (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  preset_key  text not null default '' check (char_length(preset_key) <= 40),
+  name        text not null check (char_length(trim(name)) between 1 and 30),
+  days        smallint[] not null default '{}',
+  time        text not null default '' check (time = '' or time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  is_preset   boolean not null default false,
+  is_enabled  boolean not null default true,
+  is_custom   boolean not null default false,
+  is_sample   boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  constraint worship_days_ok check (days <@ array[0,1,2,3,4,5,6]::smallint[])
+);
+-- 기본 예배는 한 사람당 한 줄 (직접 추가한 예배는 preset_key = '' 라 여러 줄 허용)
+create unique index if not exists uq_worship_items_user_preset
+  on public.worship_items (user_id, preset_key) where preset_key <> '';
+
+-- ⭕ 예배 참석 표시 — 하루 한 번, 같은 칸을 다시 누르면 취소 (item_id + worshipped_on 유일)
+create table if not exists public.worship_logs (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  item_id       uuid not null references public.worship_items(id) on delete cascade,
+  worshipped_on date not null default current_date,
+  is_sample     boolean not null default false,
+  created_at    timestamptz not null default now(),
+  unique (item_id, worshipped_on)
+);
+
+-- 📅 우리 교회 일정표 — 같은 공동체(교회) 성도끼리 함께 보는 일정 (만든 사람/목자(리더)가 고치고 지움)
+create table if not exists public.church_events (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  community_id uuid references public.communities(id) on delete set null,
+  mokjang_id   uuid references public.mokjangs(id) on delete set null,
+  scope        text not null default 'church' check (scope in ('church','mokjang')),
+  event_date   date not null,
+  event_time   text not null default '' check (event_time = '' or event_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  title        text not null check (char_length(trim(title)) between 1 and 60),
+  memo         text not null default '' check (char_length(memo) <= 200),
+  is_sample    boolean not null default false,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+-- ✅ 오늘 할 일 · 개인 일정 (철저히 나만 보기)
+create table if not exists public.personal_todos (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  todo_date  date not null default current_date,
+  todo_time  text not null default '' check (todo_time = '' or todo_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  title      text not null check (char_length(trim(title)) between 1 and 80),
+  memo       text not null default '' check (char_length(memo) <= 200),
+  is_done    boolean not null default false,
+  done_at    timestamptz,
+  is_sample  boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- 📝 나만의 메모장 (철저히 나만 보기)
+create table if not exists public.personal_notes (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  title      text not null default '' check (char_length(title) <= 60),
+  body       text not null check (char_length(trim(body)) between 1 and 2000),
+  is_sample  boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 -- -----------------------------------------------------------------------------
 -- 2. 인덱스
 -- -----------------------------------------------------------------------------
@@ -364,6 +443,13 @@ create index if not exists idx_encourage_from_user     on public.encouragement_n
 create index if not exists idx_prayer_empathy_prayer   on public.prayer_empathy (prayer_id);
 create index if not exists idx_prayer_requests_answer  on public.prayer_requests (community_id, answered_at desc) where answered_at is not null;
 create index if not exists idx_reflections_user        on public.reflections (user_id, kind, period_key);
+-- v0.2.4
+create index if not exists idx_worship_items_user      on public.worship_items (user_id);
+create index if not exists idx_worship_logs_user_date  on public.worship_logs (user_id, worshipped_on desc);
+create index if not exists idx_worship_logs_item_date  on public.worship_logs (item_id, worshipped_on);
+create index if not exists idx_church_events_comm_date on public.church_events (community_id, event_date, event_time);
+create index if not exists idx_personal_todos_user     on public.personal_todos (user_id, todo_date, todo_time);
+create index if not exists idx_personal_notes_user     on public.personal_notes (user_id, updated_at desc);
 
 -- -----------------------------------------------------------------------------
 -- 3. 도우미 함수 (SECURITY DEFINER = RLS 를 건너뛰고 '예/아니오'만 돌려줌)
@@ -710,6 +796,12 @@ alter table public.gratitude_notes      enable row level security;
 alter table public.encouragement_notes  enable row level security;
 alter table public.prayer_empathy       enable row level security;
 alter table public.reflections          enable row level security;
+-- v0.2.4
+alter table public.worship_items        enable row level security;
+alter table public.worship_logs         enable row level security;
+alter table public.church_events        enable row level security;
+alter table public.personal_todos       enable row level security;
+alter table public.personal_notes       enable row level security;
 
 -- -----------------------------------------------------------------------------
 -- 6. RLS 정책
@@ -1041,6 +1133,82 @@ create policy empathy_delete_own on public.prayer_empathy
 --   · 응답을 기록해도 visibility 는 절대 바꾸지 않습니다.
 
 -- -----------------------------------------------------------------------------
+-- 6-c. v0.2.4 RLS 정책
+-- -----------------------------------------------------------------------------
+
+-- ---------- worship_items : 철저히 본인만 (이번 주 나의 예배 생활 설정) ----------
+drop policy if exists worship_items_owner_all on public.worship_items;
+create policy worship_items_owner_all on public.worship_items
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- ---------- worship_logs : 본인 ⭕ 표시만 + 내 예배(worship_items)에만 ----------
+drop policy if exists worship_logs_owner_all on public.worship_logs;
+create policy worship_logs_owner_all on public.worship_logs
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.worship_items wi
+      where wi.id = item_id and wi.user_id = auth.uid()
+    )
+  );
+
+-- ---------- church_events : 같은 공동체(교회) 성도는 읽기, 만든 사람·목자(리더)는 고치기·지우기 ----------
+drop policy if exists church_events_select_comm on public.church_events;
+create policy church_events_select_comm on public.church_events
+  for select to authenticated
+  using (
+    community_id = public.my_community_id()
+    and (
+      scope = 'church'
+      or mokjang_id is null
+      or user_id = auth.uid()
+      or public.is_leader()
+      or public.is_mokjang_member(mokjang_id)
+    )
+  );
+
+drop policy if exists church_events_insert_own on public.church_events;
+create policy church_events_insert_own on public.church_events
+  for insert to authenticated
+  with check (
+    user_id = auth.uid()
+    and community_id = public.my_community_id()
+    and (
+      (scope = 'church' and mokjang_id is null)
+      or (scope = 'mokjang' and mokjang_id is not null and public.is_mokjang_member(mokjang_id))
+    )
+  );
+
+drop policy if exists church_events_update_own_or_leader on public.church_events;
+create policy church_events_update_own_or_leader on public.church_events
+  for update to authenticated
+  using (community_id = public.my_community_id() and (user_id = auth.uid() or public.is_leader()))
+  with check (community_id = public.my_community_id() and (user_id = auth.uid() or public.is_leader()));
+
+drop policy if exists church_events_delete_own_or_leader on public.church_events;
+create policy church_events_delete_own_or_leader on public.church_events
+  for delete to authenticated
+  using (community_id = public.my_community_id() and (user_id = auth.uid() or public.is_leader()));
+
+-- ---------- personal_todos : 철저히 본인만 (✅ 오늘 할 일 · 개인 일정) ----------
+drop policy if exists personal_todos_owner_all on public.personal_todos;
+create policy personal_todos_owner_all on public.personal_todos
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- ---------- personal_notes : 철저히 본인만 (📝 나만의 메모장) ----------
+drop policy if exists personal_notes_owner_all on public.personal_notes;
+create policy personal_notes_owner_all on public.personal_notes
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- -----------------------------------------------------------------------------
 -- 7. 권한 정리 (anon 접근 차단 · 로그인한 성도만)
 -- -----------------------------------------------------------------------------
 revoke all on all tables in schema public from anon;
@@ -1083,6 +1251,11 @@ grant execute on function public.same_community(uuid) to authenticated;
 --   select tablename, rowsecurity from pg_tables
 --   where schemaname = 'public' and tablename in
 --     ('promise_items','stamp_logs','gratitude_notes','encouragement_notes','prayer_empathy','reflections')
+--   order by tablename;
+-- v0.2.4 표 확인 (RLS 켜짐 여부가 모두 true 여야 합니다):
+--   select tablename, rowsecurity from pg_tables
+--   where schemaname = 'public' and tablename in
+--     ('worship_items','worship_logs','church_events','personal_todos','personal_notes')
 --   order by tablename;
 -- 2차 기도 응답 컬럼 확인:
 --   select column_name, data_type from information_schema.columns

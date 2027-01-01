@@ -1969,3 +1969,332 @@ body.large-text .ref3-row .form-select, body.large-text .ref3-row .form-input {
   font-size: 19px; min-height: 58px; padding-left: 12px;
 }
 body.large-text .ref3-row .form-select { padding-right: 30px; background-position: right 9px center; background-size: 18px 18px; }
+
+
+/* =====================================================================
+   v0.2.4 — ⛪ 이번 주 나의 예배 생활 · 🧰 나의 하루 관리
+     · ✅ 오늘 할 일 · 📝 나만의 메모장 · 📅 우리 교회 일정표
+     · ⚙ 예배 구성하기 (아래는 모두 큰 글씨 모드에서도 읽기 쉽게 키웁니다)
+   ===================================================================== */
+
+/* ---------- ⛪ 이번 주 나의 예배 생활 ---------- */
+.worship-card {
+  padding: 18px 16px 16px;
+  background: linear-gradient(160deg, #FFFFFF 0%, #F7FBFF 55%, #FFFBF0 100%);
+  border-color: var(--sky-200);
+}
+.worship-sub { margin: 0 2px 10px; font-size: 13.5px; color: var(--ink-3); font-weight: 600; line-height: 1.5; }
+.ws-list { display: flex; flex-direction: column; gap: 8px; }
+.ws-item { padding: 9px 6px 10px; border-radius: 16px; background: rgba(255, 255, 255, .78); border: 1px solid var(--line); }
+.ws-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px 6px; }
+.ws-name { font-size: 16px; font-weight: 800; color: var(--ink); letter-spacing: -.01em; line-height: 1.35; min-width: 0; }
+.ws-meta { flex: none; font-size: 12.5px; font-weight: 700; color: var(--ink-3); white-space: nowrap; }
+.ws-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 4px; }
+.ws-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 62px;
+  padding: 5px 2px;
+  border-radius: 13px;
+  border: 1.5px solid var(--line);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-weight: 700;
+  line-height: 1.15;
+  transition: transform .12s ease, background .15s, border-color .15s;
+}
+.ws-day:active { transform: scale(.95); }
+.ws-wd { font-size: 12px; font-weight: 800; color: var(--ink-3); }
+.ws-num { font-size: 12.5px; font-weight: 700; color: var(--ink-3); }
+.ws-mark { font-size: 20px; font-weight: 800; min-height: 24px; line-height: 1.15; color: #C8443F; }
+.ws-day.is-today { box-shadow: inset 0 0 0 2px var(--sky-300); }
+.ws-day.is-future { background: transparent; border-style: dashed; opacity: .72; }
+.ws-day.is-on { background: #FFF3D9; border-color: #E7BE6B; }
+.ws-day.is-on .ws-wd, .ws-day.is-on .ws-num { color: #7A5310; }
+.worship-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.worship-actions .btn { flex: 1 1 130px; }
+
+/* ---------- 🧰 나의 하루 관리 (홈 바로가기) ---------- */
+.dayhub-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: linear-gradient(160deg, #FFFFFF 0%, #F8FBFF 60%, #FFF9EE 100%);
+  border-color: #E6DCC4;
+}
+.dayhub-list { display: flex; flex-direction: column; gap: 8px; }
+.dayhub-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 66px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  text-align: left;
+  color: var(--ink);
+  transition: transform .12s ease, border-color .15s;
+}
+.dayhub-btn:active { transform: scale(.985); }
+.dh-ico { flex: none; width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; font-size: 22px; background: var(--sky-100); }
+.dh-gold .dh-ico { background: var(--gold-100); }
+.dh-sage .dh-ico { background: var(--sage-100); }
+.dh-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.dh-text strong { font-size: 16.5px; font-weight: 800; letter-spacing: -.01em; line-height: 1.35; }
+.dh-text > span { font-size: 13px; color: var(--ink-3); font-weight: 600; line-height: 1.4; }
+.dh-go { flex: none; font-size: 24px; font-weight: 700; color: var(--ink-3); line-height: 1; }
+
+/* ---------- 오늘 탭 하위 화면 머리 · 🔒 나만 보기 안내 ---------- */
+.subview-head { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.subview-back { min-height: var(--tap); }
+.subview-title { font-size: 23px; font-weight: 800; letter-spacing: -.02em; line-height: 1.3; color: var(--ink); }
+.subview-sub { margin: 0 2px; font-size: 14px; color: var(--ink-2); font-weight: 600; line-height: 1.55; }
+.privacy-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 15px;
+  background: #F4F8F4;
+  border: 1px solid #CFE3D4;
+  color: #3D5E44;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.privacy-note > span:last-child { flex: 1; min-width: 0; }
+.priv-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #DCEFE0;
+  color: var(--sage-700);
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+/* ---------- ✅ 오늘 할 일 · 개인 일정 ---------- */
+.todo-list { display: flex; flex-direction: column; gap: 10px; }
+.todo-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.todo-item.is-done { background: #F7FBF7; border-color: #CFE3D4; }
+.todo-row { display: flex; align-items: flex-start; gap: 11px; }
+.todo-check {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  border: 2px solid var(--sky-300);
+  background: var(--paper-2);
+  color: #fff;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  transition: transform .12s ease, background .15s;
+}
+.todo-check:active { transform: scale(.94); }
+.todo-check.is-on { background: linear-gradient(135deg, #8FC9A0, #6FA37D); border-color: transparent; box-shadow: 0 6px 14px rgba(111, 163, 125, .3); }
+.todo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.todo-title { font-size: 17px; font-weight: 800; letter-spacing: -.01em; line-height: 1.42; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
+.todo-item.is-done .todo-title { text-decoration: line-through; text-decoration-thickness: 1.5px; text-decoration-color: #9DB3A2; color: var(--ink-3); font-weight: 700; }
+.todo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; font-weight: 700; color: var(--ink-3); line-height: 1.4; }
+.todo-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; background: var(--sage-100); color: var(--sage-700); font-size: 12.5px; font-weight: 800; white-space: nowrap; }
+.todo-memo { font-size: 14.5px; color: var(--ink-2); line-height: 1.5; white-space: pre-wrap; }
+.todo-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+
+/* ---------- 📝 나만의 메모장 ---------- */
+.note-tools { display: flex; flex-direction: column; gap: 8px; }
+.note-search { font-size: 16px; }
+.note-count { margin: -4px 2px 0; }
+.note-list { display: flex; flex-direction: column; gap: 10px; }
+.note-item { display: flex; flex-direction: column; gap: 8px; padding: 16px 16px 15px; }
+.note-item-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; }
+.note-item-title { font-size: 17.5px; font-weight: 800; letter-spacing: -.01em; line-height: 1.4; color: var(--ink); }
+.note-item-date { flex: none; font-size: 12.5px; font-weight: 700; color: var(--ink-3); white-space: nowrap; }
+.note-item-body { font-size: 15.5px; line-height: 1.62; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-item-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.note-search-empty { margin-top: 4px; }
+
+/* ---------- 📅 우리 교회 일정표 ---------- */
+.cal-card { display: flex; flex-direction: column; gap: 10px; padding: 16px 12px 12px; }
+.cal-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cal-nav-btn {
+  width: var(--tap);
+  height: var(--tap);
+  min-width: 44px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--paper-2);
+  color: var(--sky-700);
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+.cal-nav-btn:active { transform: scale(.94); }
+.cal-title { font-size: 20px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
+.cal-wd-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; font-size: 12.5px; font-weight: 800; color: var(--ink-3); padding: 2px 0; }
+.cal-wd-row .is-sun { color: #C2575B; }
+.cal-wd-row .is-sat { color: var(--sky-700); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.cal-blank { min-height: 48px; }
+.cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-height: 50px;
+  padding: 4px 0 3px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  background: var(--ivory);
+  color: var(--ink-2);
+  font-weight: 700;
+  line-height: 1.1;
+  transition: transform .12s ease;
+}
+.cal-day:active { transform: scale(.94); }
+.cal-num { font-size: 14.5px; font-weight: 800; }
+.cal-day.is-sun .cal-num { color: #C2575B; }
+.cal-day.is-sat .cal-num { color: var(--sky-700); }
+.cal-dot { font-size: 9px; line-height: 1; min-height: 10px; color: transparent; }
+.cal-dot.is-on { color: var(--gold-500); }
+.cal-day.has-ev { background: #FFF9EA; border-color: #F0DDB4; }
+.cal-day.is-today { box-shadow: inset 0 0 0 2px var(--sky-300); }
+.cal-day.is-sel { background: var(--sky-100); border-color: var(--sky-400); }
+.cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
+.cal-legend { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 700; color: var(--ink-3); }
+.cal-legend .cal-dot { font-size: 11px; }
+.cal-today-btn { min-height: 40px; }
+.cal-day-sec, .cal-month-sec { display: flex; flex-direction: column; gap: 10px; }
+.cal-cnt { font-size: 13.5px; font-weight: 600; color: var(--ink-3); }
+.cal-ev-list { display: flex; flex-direction: column; gap: 10px; }
+.cal-ev {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px 15px;
+  border-radius: 18px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.cal-ev.is-sample { background: #FFFDF6; border-style: dashed; border-color: var(--gold-300); }
+.cal-ev-top { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; }
+.cal-ev-date, .cal-ev-time {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--sky-700);
+  background: var(--sky-50);
+  border: 1px solid var(--sky-200);
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.cal-ev-time { color: #7A5310; background: var(--gold-50); border-color: #EFD08F; }
+.cal-ev-scope { font-size: 12.5px; font-weight: 700; color: var(--ink-3); }
+.cal-ev-title { font-size: 18px; font-weight: 800; letter-spacing: -.01em; line-height: 1.4; color: var(--ink); }
+.cal-ev-memo { font-size: 15px; color: var(--ink-2); line-height: 1.58; white-space: pre-wrap; }
+.cal-ev-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.cal-none {
+  padding: 13px 14px;
+  border-radius: 15px;
+  background: var(--ivory);
+  border: 1px dashed var(--line-2);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink-3);
+  text-align: center;
+  line-height: 1.5;
+}
+
+/* ---------- ⚙ 예배 구성하기 시트 ---------- */
+.wcfg-list { display: flex; flex-direction: column; gap: 7px; }
+.wcfg-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 8px 12px;
+  border-radius: 15px;
+  border: 1.5px solid var(--line);
+  background: var(--paper-2);
+  cursor: pointer;
+}
+.wcfg-row input[type="checkbox"] { flex: none; width: 26px; height: 26px; margin: 0; accent-color: var(--sky-500); }
+.wcfg-ico { flex: none; width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--sky-50); font-size: 17px; }
+.wcfg-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.wcfg-main strong { font-size: 15.5px; font-weight: 800; color: var(--ink); line-height: 1.35; }
+.wcfg-main > span { font-size: 12.5px; font-weight: 600; color: var(--ink-3); line-height: 1.4; }
+.wcfg-customs { display: flex; flex-direction: column; gap: 7px; }
+.wcfg-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px 8px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.wcfg-custom .wcfg-main { flex: 1 1 110px; }
+
+/* ---------- v0.2.4 큰 글씨 모드 ---------- */
+body.large-text .worship-sub, body.large-text .subview-sub { font-size: 15.5px; }
+body.large-text .ws-name { font-size: 19px; }
+body.large-text .ws-meta { font-size: 14px; }
+body.large-text .ws-wd, body.large-text .ws-num { font-size: 14px; }
+body.large-text .ws-mark { font-size: 24px; min-height: 28px; }
+body.large-text .ws-day { min-height: 76px; }
+body.large-text .dayhub-btn { min-height: 78px; }
+body.large-text .dh-ico { width: 54px; height: 54px; font-size: 26px; }
+body.large-text .dh-text strong { font-size: 20px; }
+body.large-text .dh-text > span { font-size: 15.5px; }
+body.large-text .subview-title { font-size: 27px; }
+body.large-text .privacy-note { font-size: 16.5px; }
+body.large-text .priv-badge { font-size: 14.5px; }
+body.large-text .todo-title { font-size: 20.5px; }
+body.large-text .todo-meta { font-size: 15px; }
+body.large-text .todo-memo, body.large-text .note-item-body, body.large-text .cal-ev-memo { font-size: 18.5px; }
+body.large-text .todo-check { width: 56px; height: 56px; font-size: 28px; }
+body.large-text .note-item-title { font-size: 20.5px; }
+body.large-text .note-item-date, body.large-text .todo-badge { font-size: 14.5px; }
+body.large-text .cal-title { font-size: 23px; }
+body.large-text .cal-nav-btn { font-size: 22px; }
+body.large-text .cal-wd-row { font-size: 14.5px; }
+body.large-text .cal-num { font-size: 17px; }
+body.large-text .cal-day { min-height: 56px; }
+body.large-text .cal-ev-title { font-size: 21px; }
+body.large-text .cal-ev-date, body.large-text .cal-ev-time, body.large-text .cal-ev-scope { font-size: 14.5px; }
+body.large-text .wcfg-row { min-height: 64px; }
+body.large-text .wcfg-row input[type="checkbox"] { width: 30px; height: 30px; }
+body.large-text .wcfg-main strong { font-size: 18.5px; }
+body.large-text .wcfg-main > span { font-size: 15px; }
+
+@media (max-width: 359px) {
+  .ws-meta { font-size: 11.5px; }
+  .cal-card { padding: 14px 10px 10px; }
+  .cal-grid, .cal-wd-row { gap: 3px; }
+  .cal-num { font-size: 13.5px; }
+  .dayhub-btn { gap: 9px; padding: 10px 10px; }
+}
