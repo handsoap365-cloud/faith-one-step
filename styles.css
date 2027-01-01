@@ -1156,8 +1156,22 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .sheet-foot .btn-primary { flex: 1.6; }
 
 .form-row { display: flex; flex-direction: column; gap: 6px; }
-.form-row.is-half { flex: 1; }
+.form-row.is-half { flex: 1; min-width: 0; }
 .form-grid-2 { display: flex; gap: 10px; }
+.form-grid-2 > .form-row { min-width: 0; }
+/* 성경 읽기 ‘시작 장 ~ 끝 장’ 미리보기 (예: 📖 베드로후서 1–3장 (3장)) */
+.range-preview {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 15px;
+  background: var(--sky-50);
+  border: 1px solid var(--sky-200);
+  color: var(--sky-700);
+  font-size: 15.5px;
+  font-weight: 800;
+  text-align: center;
+  word-break: keep-all;
+}
 .form-label { font-size: 14.5px; font-weight: 800; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
 .form-label .opt { font-weight: 600; color: var(--ink-3); font-size: 13px; }
 
@@ -1875,6 +1889,7 @@ body.large-text .card-head h2 { font-size: 21px; }
 body.large-text .card-head > span { font-size: 15px; }
 body.large-text .form-label { font-size: 17.5px; }
 body.large-text .form-input, body.large-text .form-select, body.large-text .form-textarea { font-size: 20px; min-height: 58px; }
+body.large-text .range-preview { font-size: 18px; }
 body.large-text .chip, body.large-text .preset { font-size: 17px; min-height: 50px; }
 body.large-text .seg-btn { font-size: 16.5px; min-height: 54px; }
 body.large-text .segmented.is-four .seg-btn { font-size: 14px; }

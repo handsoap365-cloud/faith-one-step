@@ -1,5 +1,5 @@
 -- =============================================================================
---  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.0)
+--  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.1)
 --  (멀티 교회 · 멀티 공동체 템플릿: 교회/모임마다 communities 행 하나로 완전히 분리)
 -- -----------------------------------------------------------------------------
 --  사용법
@@ -235,6 +235,15 @@ create table if not exists public.study_links (
 --   · verse_ref   : 붙든 말씀 구절 표기(책·장·절만, 성경 본문은 저장하지 않음)
 alter table public.prayer_requests add column if not exists answered_at date;
 alter table public.prayer_requests add column if not exists verse_ref text not null default '';
+
+-- v0.2.1: 성경 읽기 ‘시작 장 ~ 끝 장’ 범위 기록
+--   · chapter_end : 읽은 끝 장. 비어 있으면 chapter 와 같은 한 장으로 읽습니다(예전 기록 그대로 사용).
+--   · 예) 베드로후서 1~3장 → chapter = 1, chapter_end = 3 (3장으로 셉니다)
+alter table public.bible_logs add column if not exists chapter_end integer;
+update public.bible_logs set chapter_end = chapter where chapter_end is null;
+alter table public.bible_logs drop constraint if exists bible_logs_chapter_end_range;
+alter table public.bible_logs add constraint bible_logs_chapter_end_range
+  check (chapter_end is null or (chapter_end between 1 and 200 and chapter_end >= chapter));
 
 -- 주님과의 약속 — 내가 고른 신앙 항목을 기간과 함께 담아 내 홈에 펼쳐 두는 ‘장바구니’
 -- (철저히 나만 보기: 아래 RLS 가 user_id = auth.uid() 만 허용합니다)
