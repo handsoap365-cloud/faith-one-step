@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#FBF7EF">
-  <meta name="app-version" content="0.2.5">
+  <meta name="app-version" content="0.2.6">
   <meta name="description" content="믿음 한 걸음 — 매일 믿음의 걸음걸이. 우리 교회·공동체를 위한 무료 신앙 나눔 웹앱 — 성경 읽기·필사·기도·소그룹 나눔·선교·찬양">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,6 +26,47 @@
 </head>
 <body>
   <div id="app" class="app">
+    <!-- v0.2.6: PC용 왼쪽 세로 메뉴바 (>= 960px에서만 보입니다 · 휴대폰 화면은 그대로) -->
+    <aside class="side-nav" id="side-nav" aria-label="PC 왼쪽 메뉴">
+      <div class="side-inner">
+        <div class="side-brand">
+          <span class="brand-mark side-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 21v-8"></path>
+              <path d="M12 13c0-4.2 3.1-7.4 8.2-7.4 0 5.1-3.1 8.3-8.2 8.3z"></path>
+              <path d="M12 16.2c0-3.2-2.5-5.7-6.6-5.7 0 4.1 2.5 6.4 6.6 6.4z"></path>
+            </svg>
+          </span>
+          <div class="side-brand-text">
+            <strong id="side-brand-name">믿음 한 걸음</strong>
+            <span id="side-brand-tagline">매일 믿음의 걸음걸이</span>
+          </div>
+        </div>
+        <div class="side-church" id="side-church">우리 교회 · 공동체 신앙 나눔</div>
+
+        <nav class="side-group" aria-label="주요 메뉴">
+          <span class="side-cap">메뉴</span>
+          <button type="button" class="side-item" data-action="side-tab" data-tab="today" data-side-tab="today"><span class="side-ico" aria-hidden="true">☀️</span>오늘</button>
+          <button type="button" class="side-item" data-action="side-tab" data-tab="word" data-side-tab="word"><span class="side-ico" aria-hidden="true">📖</span>말씀·필사</button>
+          <button type="button" class="side-item" data-action="side-tab" data-tab="prayer" data-side-tab="prayer"><span class="side-ico" aria-hidden="true">🙏</span>기도</button>
+          <button type="button" class="side-item" data-action="side-tab" data-tab="mokjang" data-side-tab="mokjang"><span class="side-ico" aria-hidden="true">🏡</span><span id="side-label-mokjang">목장</span></button>
+          <button type="button" class="side-item" data-action="side-tab" data-tab="mission" data-side-tab="mission"><span class="side-ico" aria-hidden="true">🌍</span>선교·찬양</button>
+        </nav>
+
+        <nav class="side-group" aria-label="바로가기">
+          <span class="side-cap">바로가기</span>
+          <button type="button" class="side-item side-short" data-action="today-sub" data-sub="calendar" data-side-sub="calendar"><span class="side-ico" aria-hidden="true">📅</span>우리 교회 일정표</button>
+          <button type="button" class="side-item side-short" data-action="today-sub" data-sub="community" data-side-sub="community"><span class="side-ico" aria-hidden="true">💬</span>나눔·커뮤니티</button>
+          <button type="button" class="side-item side-short" data-action="today-sub" data-sub="todos" data-side-sub="todos"><span class="side-ico" aria-hidden="true">✅</span>오늘 할 일</button>
+          <button type="button" class="side-item side-short" data-action="today-sub" data-sub="notes" data-side-sub="notes"><span class="side-ico" aria-hidden="true">📝</span>메모장</button>
+        </nav>
+
+        <div class="side-group side-bottom">
+          <button type="button" class="side-item side-large" data-action="toggle-large-text" id="side-large-btn" aria-pressed="false"><span class="side-ico" aria-hidden="true">🔠</span>큰 글씨 모드</button>
+          <button type="button" class="side-item" data-action="open-sheet" data-sheet="settings"><span class="side-ico" aria-hidden="true">⚙</span>설정</button>
+        </div>
+      </div>
+    </aside>
     <header class="app-header" id="app-header">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true">

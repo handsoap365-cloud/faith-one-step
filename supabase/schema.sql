@@ -1,5 +1,5 @@
 -- =============================================================================
---  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.5)
+--  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.6)
 --  (멀티 교회 · 멀티 공동체 템플릿: 교회/모임마다 communities 행 하나로 완전히 분리)
 -- -----------------------------------------------------------------------------
 --  사용법
@@ -20,6 +20,7 @@
 --      └─ v0.2.4: worship_items(예배 구성) · worship_logs(⭕ 예배 출석) · church_events(우리 교회 일정표)
 --              personal_todos(✅ 나만의 할 일) · personal_notes(📝 나만의 메모장)
 --      └─ v0.2.5: community_posts(💬 나눔 글) · community_comments(댓글) · community_likes(🤍 공감) · community_reports(🚩 신고)
+--      └─ v0.2.6: bible_listen_logs(🎧 성경 듣기 기록 — 철저히 본인만 · 기존 bible_logs 는 그대로)
 --
 --  ⚠ 보안의 핵심은 아래 RLS(Row Level Security) 정책입니다.
 --     · '나만 보기(private)' 기도 제목은 본인만 읽을 수 있습니다.
@@ -36,6 +37,8 @@
 --       private = 글쓴이 본인만 · mokjang = 같은 목장(mokjang_members) 식구만 · public = 로그인한 성도 누구나.
 --       고치기·지우기는 글쓴이 본인만, 댓글(community_comments)은 볼 수 있는 글에만 달 수 있고 지우기는 쓴 사람 본인만.
 --       신고(community_reports)는 로그인한 성도라면 누구나 기록할 수 있습니다.
+--     · v0.2.6 성경 듣기(bible_listen_logs)는 기존 성경 읽기(bible_logs)와 똑같이 철저히 본인만 읽고 씁니다.
+--       (기존 bible_logs 표는 한 칸도 바꾸지 않아 그대로 호환됩니다)
 --     · 모든 글은 community_id 로 격리되어 다른 교회·공동체에서는 보이지 않습니다.
 --     · 초대코드 조회·공동체/목장 생성은 SECURITY DEFINER 함수로만 가능해서,
 --       초대코드 목록이 밖으로 새지 않습니다.
@@ -114,6 +117,26 @@ create table if not exists public.bible_logs (
   is_sample   boolean not null default false,
   created_at  timestamptz not null default now()
 );
+
+-- 성경 듣기 기록 (v0.2.6 · 본문·음원은 저장하지 않음! 들은 책·장·메모만 · 철저히 본인만)
+create table if not exists public.bible_listen_logs (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  log_date    date not null default current_date,
+  testament   text not null default 'old' check (testament in ('old','new')),
+  book        text not null,
+  chapter     integer not null check (chapter between 1 and 200),
+  book_end    text,
+  chapter_end integer,
+  verse_range text not null default '',
+  completed   boolean not null default true,
+  memo        text not null default '',
+  is_sample   boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+-- v0.2.6: 여러 번 실행해도 안전하도록 책을 넘는 범위 칸을 보강합니다.
+alter table public.bible_listen_logs add column if not exists book_end text;
+alter table public.bible_listen_logs add column if not exists chapter_end integer;
 
 -- 필사 기록 (사진은 파일 이름만 기록 → Phase 2에서 Supabase Storage에 올린 주소를 photo_url에)
 create table if not exists public.transcription_logs (
@@ -518,6 +541,8 @@ create index if not exists idx_community_posts_user    on public.community_posts
 create index if not exists idx_community_comments_post on public.community_comments (post_id, created_at);
 create index if not exists idx_community_likes_post    on public.community_likes (post_id);
 create index if not exists idx_community_reports_post  on public.community_reports (post_id);
+-- v0.2.6
+create index if not exists idx_bible_listen_user_date  on public.bible_listen_logs (user_id, log_date desc);
 
 -- -----------------------------------------------------------------------------
 -- 3. 도우미 함수 (SECURITY DEFINER = RLS 를 건너뛰고 '예/아니오'만 돌려줌)
@@ -892,6 +917,8 @@ alter table public.community_posts      enable row level security;
 alter table public.community_comments   enable row level security;
 alter table public.community_likes      enable row level security;
 alter table public.community_reports    enable row level security;
+-- v0.2.6
+alter table public.bible_listen_logs    enable row level security;
 
 -- -----------------------------------------------------------------------------
 -- 6. RLS 정책
@@ -951,6 +978,13 @@ create policy mm_delete_own on public.mokjang_members
 -- ---------- bible_logs : 철저히 본인만 ----------
 drop policy if exists bible_logs_owner_all on public.bible_logs;
 create policy bible_logs_owner_all on public.bible_logs
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- ---------- bible_listen_logs : 철저히 본인만 (v0.2.6 · 성경 듣기 기록) ----------
+drop policy if exists bible_listen_logs_owner_all on public.bible_listen_logs;
+create policy bible_listen_logs_owner_all on public.bible_listen_logs
   for all to authenticated
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
@@ -1447,6 +1481,10 @@ grant execute on function public.can_see_community_post(uuid) to authenticated;
 --   select tablename, rowsecurity from pg_tables
 --   where schemaname = 'public' and tablename in
 --     ('community_posts','community_comments','community_likes','community_reports')
+--   order by tablename;
+-- v0.2.6 표 확인 (RLS 켜짐 여부가 true 여야 합니다):
+--   select tablename, rowsecurity from pg_tables
+--   where schemaname = 'public' and tablename in ('bible_listen_logs')
 --   order by tablename;
 -- 2차 기도 응답 컬럼 확인:
 --   select column_name, data_type from information_schema.columns

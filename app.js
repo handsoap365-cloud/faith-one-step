@@ -29,6 +29,13 @@
      · 💬 나눔 · 커뮤니티 방 (community_posts · community_comments · community_likes · community_reports)
        공개 범위(🌏 전체 공개 · 🏡 우리 목장 · 🔒 나만 보기) · 🤍 공감 · 💬 댓글 · 🚩 신고 · 계좌 문구 차단
      · 홈 ‘💬 나눔 · 커뮤니티’ 카드 · 목장 탭 ‘💬 나눔방’ 칩
+   v0.2.6에서 더한 것 (하단 탭은 그대로 5개 · 휴대폰 화면은 그대로)
+     · 🎧 성경 듣기 — 말씀·필사 탭의 ‘📖 성경 통독(읽기) · 🎧 성경 듣기 · ✍️ 필사 · 📺 라이브·모임’
+       같은 책·장·절 3칸 선택기(ref3Html) · 미리보기 🎧 · 개역개정 ↗ 링크 · 장수 세기 · bible_listen_logs
+     · 🎁 무료 나눔 — 나눔 · 커뮤니티 방의 글 갈래 + 빠른 필터 칩 + 무료 나눔 안전 안내(판매·흥정·계좌 차단)
+     · 📤 간편 공유 바 (shareCardHtml · shareItem) — 카톡·문자(Web Share) · 밴드 · 페북 · URL 복사
+       설정 · 목장 초대 · 교회 일정 카드 · 공개/목장 기도 제목(🔒 나만 보기는 공유 버튼 없음)
+     · 💻 PC용 왼쪽 세로 메뉴바 (>= 960px) — 220px 사이드바 + 780px 본문 · 하단 탭바 숨김 (휴대폰은 그대로)
    ============================================================================ */
 (function () {
   'use strict';
@@ -49,8 +56,10 @@
     // 작은 모임 부르는 이름의 기본값 (설정에서 목장 / 구역 / 셀 / 소그룹 중 선택)
     defaultGroupLabel: '목장',
 
-    version: '0.2.5',
+    version: '0.2.6',
     phaseLabel: 'Phase 2',
+    // 공개 주소 (공유 바의 링크 복사·밴드·페북에 쓰는 기본 주소 — 인터넷 주소로 열었을 때는 지금 주소를 그대로 씁니다)
+    publicUrl: 'https://handsoap365-cloud.github.io/faith-one-step/',
     demoMode: true,                 // Supabase를 붙이면 false
 
     // 데모(로컬) 모드에서만 쓰는 예시 공동체·예시 방 코드
@@ -85,7 +94,9 @@
     // ── v0.2.4 ──
     'worship_items', 'worship_logs', 'church_events', 'personal_todos', 'personal_notes',
     // ── v0.2.5 ──
-    'community_posts', 'community_comments', 'community_likes', 'community_reports'
+    'community_posts', 'community_comments', 'community_likes', 'community_reports',
+    // ── v0.2.6 ──
+    'bible_listen_logs'
   ];
 
   // 작은 모임을 부르는 이름 선택지 (설정·웰컴 화면에서 고름)
@@ -226,7 +237,10 @@
     { key: 'done', label: '완료' }
   ];
   // v0.2.5: 💬 나눔 · 커뮤니티 방 — 글의 갈래(선택 태그)와 공개 범위
-  var COMMUNITY_CATS = ['은혜 나눔', '일상·안부', '질문·도움', '자유'];
+  // v0.2.6: 🎁 무료 나눔 갈래를 더했습니다 (별도 방을 만들지 않고 같은 나눔방 안의 갈래 + 빠른 필터 칩)
+  var FREE_SHARE_CAT = '🎁 무료 나눔';
+  var FREE_SHARE_NOTICE = '※ 무료 나눔 전용입니다. 판매·가격 흥정·계좌/송금 요구는 올릴 수 없으며, 개인 전화번호는 공개 글에 적지 마세요.';
+  var COMMUNITY_CATS = ['은혜 나눔', '일상·안부', '질문·도움', '자유', FREE_SHARE_CAT];
   var COMMUNITY_VIS = [
     { key: 'public', label: '🌏 전체 공개' },
     { key: 'mokjang', label: '🏡 우리 목장' },
@@ -712,10 +726,16 @@
   function looksLikeMoneyRequest(text) {
     var s = String(text || '');
     if (/계좌|입금|송금|통장/.test(s)) return true;
-    // 123-45-678901 / 110 123 456789 같은 숫자 덩어리
+    // 123-45-678901 / 110 123 456789 같은 숫자 덩어리 (개인 전화번호도 여기서 막힙니다)
     if (/\d{2,6}[-\s]\d{2,6}[-\s]\d{2,8}/.test(s)) return true;
     if (/\d{10,14}/.test(s)) return true;
     return false;
+  }
+
+  // v0.2.6: 🎁 무료 나눔 전용 — 판매·가격 흥정·배송비/송금 요구 문구 (무료 나눔 글과 댓글에서만 막습니다)
+  function looksLikeSaleRequest(text) {
+    var s = String(text || '');
+    return /판매|팔아|파는\s|가격|값\s*받|흥정|양도|택배\s*비|배송\s*비|착불|선입금|반값|시세/.test(s);
   }
 
   // 외부 링크는 http(s) 주소만 받습니다
@@ -1532,7 +1552,7 @@
 
   var ui = {
     tab: 'today',
-    wordSub: 'bible',      // bible | transcribe | live
+    wordSub: 'bible',      // bible | listen | transcribe | live
     prayerScope: 'private', // private | mokjang | public | answered
     mokjangSub: 'prayers',  // prayers | feed | links | members | notes
     missionSub: 'mission',  // mission | worship
@@ -1550,7 +1570,9 @@
     noteQuery: '',          // 메모 검색어
     // ── v0.2.5 ──
     communityScope: 'public', // public | mokjang | mine  (나눔 · 커뮤니티 필터)
-    openThreads: {}           // 펼쳐 둔 댓글 창 (post id → true)
+    openThreads: {},          // 펼쳐 둔 댓글 창 (post id → true)
+    // ── v0.2.6 ──
+    communityCat: 'all'       // all | '🎁 무료 나눔'  (나눔방 안의 무료 나눔 빠른 필터)
   };
 
   function myId() { return S.profile.id; }
@@ -2253,12 +2275,25 @@
 
   function viewWord() {
     var chips = chipRow([
-      { key: 'bible', label: '📖 성경 읽기' },
-      { key: 'transcribe', label: '✍️ 필사 기록' },
+      { key: 'bible', label: '📖 성경 통독(읽기)' },
+      { key: 'listen', label: '🎧 성경 듣기' },
+      { key: 'transcribe', label: '✍️ 필사' },
       { key: 'live', label: '📺 라이브·모임' }
     ], ui.wordSub, 'word-sub', 'sub');
-    var body = ui.wordSub === 'bible' ? wordBible() : (ui.wordSub === 'transcribe' ? wordTranscribe() : wordLive());
-    return chips + body;
+    var body = ui.wordSub === 'bible' ? wordBible() : (ui.wordSub === 'listen' ? wordListen() : (ui.wordSub === 'transcribe' ? wordTranscribe() : wordLive()));
+    return wordSubStats() + chips + body;
+  }
+
+  // v0.2.6: 통독 · 듣기 · 필사 각각의 누적 합계를 한 줄로 (홈은 건드리지 않습니다)
+  function wordSubStats() {
+    var readCh = sumBibleChapters((S.bible_logs || []).filter(function (l) { return l.completed; }));
+    var listenCh = sumBibleChapters((S.bible_listen_logs || []).filter(function (l) { return l.completed; }));
+    var transCnt = (S.transcription_logs || []).filter(function (l) { return l.user_id === myId(); }).length;
+    return '<div class="word-substats" id="word-substats" role="status" aria-label="말씀 기록 합계">' +
+      '<span class="wss-item"><b>📖 통독</b> <strong>' + readCh + '장</strong></span>' +
+      '<span class="wss-item"><b>🎧 듣기</b> <strong>' + listenCh + '장</strong></span>' +
+      '<span class="wss-item"><b>✍️ 필사</b> <strong>' + transCnt + '건</strong></span>' +
+    '</div>';
   }
 
   function bibleStreak() {
@@ -2325,6 +2360,76 @@
     if (older.length) {
       html += '<h3 class="list-title">지난 기록 <small>최근 ' + older.length + '건</small></h3>';
       html += '<div class="log-list">' + older.map(bibleLogCard).join('') + '</div>';
+    }
+    return html;
+  }
+
+  /* ---------- 🎧 성경 듣기 (v0.2.6) ----------
+     성경 통독(읽기)과 똑같은 책·장·절 3칸 선택기(ref3Html · ref3Sync)를 그대로 쓰고,
+     들으신 책·장만 ‘들은 장수’로 셉니다. 앱은 음원·본문을 담지 않아요. */
+
+  function listenStreak() {
+    var done = {};
+    (S.bible_listen_logs || []).forEach(function (l) { if (l.completed) done[l.log_date] = 1; });
+    var cursor = today();
+    if (!done[cursor]) cursor = dateAdd(cursor, -1);
+    var n = 0;
+    while (done[cursor]) { n++; cursor = dateAdd(cursor, -1); }
+    return n;
+  }
+
+  function listenLogCard(l) {
+    var badge = l.completed ? '<span class="badge badge-sky">🎧 들음</span>' : '<span class="chip-soft">듣는 중</span>';
+    var startBook = bibleLogStartBook(l), endBook = bibleLogEndBook(l);
+    var startCh = bibleLogStart(l), endCh = bibleLogEnd(l);
+    var total = bibleLogChapters(l);
+    var isRange = total > 1;
+    var span = String(l.verse_range || '').trim();
+    var hasSpan = verseRangeIsSpan(span);
+    var vLink = verseLinkHtml(hasSpan ? verseLinkFromRef(span) : bibleLinkUrl(startBook, startCh, isRange ? 0 : firstVerseNum(l.verse_range)));
+    var refText = hasSpan ? (span + (total > 1 ? ' (' + total + '장)' : '')) : bibleRangeText(startBook, startCh, endCh, endBook);
+    var verseExtra = (!hasSpan && !isRange && l.verse_range) ? l.verse_range : '';
+    return '<div class="log-item is-listen">' +
+      '<div class="log-bullet" aria-hidden="true">🎧</div>' +
+      '<div class="log-main">' +
+        '<div class="log-top"><span class="log-ref">' + esc(refText) + (verseExtra ? ' <span class="muted">' + esc(verseExtra) + '</span>' : '') + '</span>' + badge + vLink + '</div>' +
+        '<div class="log-meta">' + (l.testament === 'new' ? '신약' : '구약') + ' · ' + esc(fmtDateKo(l.log_date)) + ' · ' + total + '장</div>' +
+        (l.memo ? '<p class="log-note">' + esc(l.memo) + '</p>' : '') +
+      '</div>' +
+      '<button type="button" class="icon-del" aria-label="이 듣기 기록 삭제" data-action="del" data-collection="bible_listen_logs" data-id="' + esc(l.id) + '">✕</button>' +
+    '</div>';
+  }
+
+  function wordListen() {
+    var t = today();
+    var streak = listenStreak();
+    var wkStart = ymd(startOfWeek(new Date()));
+    var logs = S.bible_listen_logs || [];
+    var weekCh = sumBibleChapters(logs.filter(function (l) { return l.completed && l.log_date >= wkStart && l.log_date <= t; }));
+    var totalCh = sumBibleChapters(logs.filter(function (l) { return l.completed; }));
+    var all = logs.slice().sort(function (a, b) {
+      var ka = (a.log_date || '') + (a.created_at || '');
+      var kb = (b.log_date || '') + (b.created_at || '');
+      return kb.localeCompare(ka);
+    });
+    var todays = all.filter(function (l) { return l.log_date === t; });
+    var older = all.filter(function (l) { return l.log_date !== t; }).slice(0, 7);
+
+    var html = '<section class="card stat-strip listen-strip">' +
+      '<div><strong>🔥 ' + streak + '일</strong><span>연속 듣기</span></div>' +
+      '<div><strong>' + weekCh + '장</strong><span>이번 주</span></div>' +
+      '<div><strong>' + totalCh + '장</strong><span>누적 들은 말씀</span></div>' +
+    '</section>';
+    html += '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="listen">＋ 오늘 들은 말씀 기록하기</button>';
+    html += '<p class="muted-small">🎧 쓰시는 성경 듣기 앱이나 유튜브 공식 채널로 말씀을 들으신 뒤, 들으신 책·장을 남겨 보세요. 앱은 음원과 성경 본문을 담지 않아요.</p>';
+    html += '<h3 class="list-title">오늘 들은 말씀 <small>' + todays.length + '건</small></h3>';
+    html += todays.length
+      ? '<div class="log-list">' + todays.map(listenLogCard).join('') + '</div>'
+      : emptyBox('🎧', '아직 오늘 듣기 기록이 없어요', '오늘 들으신 책과 장을 남겨 보세요. 한 장이면 충분해요.');
+
+    if (older.length) {
+      html += '<h3 class="list-title">지난 듣기 기록 <small>최근 ' + older.length + '건</small></h3>';
+      html += '<div class="log-list">' + older.map(listenLogCard).join('') + '</div>';
     }
     return html;
   }
@@ -2631,6 +2736,12 @@
       }
     }
 
+    // v0.2.6: 📤 기도 요청 공유 — 공개(함께 기도) · 우리 목장 기도 제목에만. 🔒 나만 보기에는 절대 붙이지 않아요.
+    if (!isPrivate) {
+      var prayShareText = '🙏 기도 제목: ' + (p.title ? p.title + ' — ' : '') + String(p.body || '').slice(0, 180) + '\n함께 기도해 주세요.';
+      tail += '<div class="prayer-share">' + shareCardHtml({ key: 'prayer-' + p.id, text: prayShareText, compact: true }) + '</div>';
+    }
+
     return '<article class="card prayer-card' + (p.is_sample ? ' is-sample' : '') + (p.is_answered ? ' is-answered' : '') + '">' + head + body + tail + '</article>';
   }
 
@@ -2696,6 +2807,9 @@
       '<div class="banner-demo" style="text-align:left"><span aria-hidden="true">🧪</span><span>지금은 <strong>' + esc(APP_CONFIG.phaseLabel) + ' 데모 모드</strong>예요. 데모 초대코드 <code>' + esc(APP_CONFIG.demoInviteCode) + '</code> 로 예시 공동체의 ‘' + esc(demoMokjangName()) + '’에 참여해 볼 수 있어요.</span></div>' +
       '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="join">초대코드로 참여하기</button>' +
       '<button type="button" class="btn btn-secondary btn-block" data-action="open-sheet" data-sheet="create_mokjang">새 ' + esc(g) + ' 만들기</button>' +
+      '<div class="share-block" id="mokjang-share"><h3 class="share-head">📤 ' + esc(APP_CONFIG.appName) + ' 초대하기</h3>' +
+        shareCardHtml({ key: 'mokjang-intro', text: '매일 말씀·기도·나눔을 함께하는 무료 신앙 웹앱 ‘' + APP_CONFIG.appName + '’을 함께해요. ' + g + ' 식구들과 초대코드로 함께해요.' }) +
+      '</div>' +
     '</section>';
     return html;
   }
@@ -2813,6 +2927,9 @@
       '<div class="invite-row">' +
         '<div><span>초대코드</span><strong class="invite-code">' + esc(mk.invite_code) + '</strong></div>' +
         '<button type="button" class="btn btn-secondary btn-small" data-action="copy-invite" data-code="' + esc(mk.invite_code) + '">복사</button>' +
+      '</div>' +
+      '<div class="share-block mj-share" id="mokjang-invite-share"><h3 class="share-head">📤 ' + esc(APP_CONFIG.appName) + ' 초대 안내</h3>' +
+        shareCardHtml({ key: 'mokjang-invite', text: '우리 ' + grp() + ' ‘' + mk.name + '’ 함께해요 — 초대코드 ' + mk.invite_code + ' · 무료 신앙 웹앱 ‘' + APP_CONFIG.appName + '’', compact: true }) +
       '</div>' +
       '<div class="mj-actions">' +
         '<button type="button" class="btn btn-ghost btn-small" data-action="open-sheet" data-sheet="join">초대코드로 참여</button>' +
@@ -3408,6 +3525,8 @@
 
   function calEventRow(e) {
     var mine = (e.user_id === myId() || e.is_sample);
+    // v0.2.6: 📤 일정 카드 공유 (날짜 · 시간 · 제목 · 장소)
+    var evShareText = '📅 ' + fmtMonthDayKo(e.event_date) + (e.event_time ? ' ' + e.event_time : '') + ' · ' + e.title + (e.memo ? '\n' + e.memo : '');
     return '<article class="cal-ev' + (e.is_sample ? ' is-sample' : '') + '" data-event-id="' + esc(e.id) + '">' +
       '<div class="cal-ev-top">' +
         '<span class="cal-ev-date">📅 ' + esc(fmtMonthDayKo(e.event_date)) + '</span>' +
@@ -3421,6 +3540,7 @@
         '<button type="button" class="mini-btn" data-action="church-event-edit" data-id="' + esc(e.id) + '">고치기</button>' +
         '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="church_events" data-id="' + esc(e.id) + '">삭제</button>' +
       '</div>' : '') +
+      '<div class="cal-share">' + shareCardHtml({ key: 'event-' + e.id, text: evShareText, compact: true }) + '</div>' +
     '</article>';
   }
 
@@ -3524,15 +3644,21 @@
 
   function communityPostsForScope(sc) {
     var posts = (S.community_posts || []).slice();
+    var out;
     if (sc === 'mine') {
-      return posts.filter(function (p) { return p.user_id === myId(); }).sort(byCreatedDesc);
-    }
-    if (sc === 'mokjang') {
+      out = posts.filter(function (p) { return p.user_id === myId(); }).sort(byCreatedDesc);
+    } else if (sc === 'mokjang') {
       var mk = myMokjangId();
       if (!mk) return [];
-      return posts.filter(function (p) { return p.visibility === 'mokjang' && p.mokjang_id === mk; }).sort(byCreatedDesc);
+      out = posts.filter(function (p) { return p.visibility === 'mokjang' && p.mokjang_id === mk; }).sort(byCreatedDesc);
+    } else {
+      out = posts.filter(function (p) { return p.visibility === 'public'; }).sort(byCreatedDesc);
     }
-    return posts.filter(function (p) { return p.visibility === 'public'; }).sort(byCreatedDesc);
+    // v0.2.6: 🎁 무료 나눔 빠른 필터
+    if (ui.communityCat === FREE_SHARE_CAT) {
+      out = out.filter(function (p) { return p.category === FREE_SHARE_CAT; });
+    }
+    return out;
   }
 
   function communityCommentHtml(c) {
@@ -3559,7 +3685,7 @@
     var author = priv ? '나' : ((p.author_name || '').trim() || '익명의 성도');
 
     var tags = '<span class="cpost-vis vis-' + esc(p.visibility) + '">' + communityVisLabel(p.visibility) + '</span>' +
-      (p.category ? '<span class="chip-soft">' + esc(p.category) + '</span>' : '') +
+      (p.category ? '<span class="chip-soft' + (p.category === FREE_SHARE_CAT ? ' chip-free' : '') + '">' + esc(p.category) + '</span>' : '') +
       (p.is_sample ? '<span class="sample-chip">예시</span>' : '') +
       (mine && !priv ? '<span class="mine-chip">내 글</span>' : '') +
       (reported ? '<span class="reported-chip">🚩 신고됨</span>' : '');
@@ -3615,6 +3741,13 @@
       { key: 'mokjang', label: '🏡 우리 ' + g },
       { key: 'mine', label: '📝 내 글' }
     ], sc, 'community-scope', 'f');
+    // v0.2.6: 🎁 무료 나눔 빠른 필터 칩 — 별도 방을 만들지 않고 같은 나눔방 안에서 나눔판처럼 골라 봅니다
+    var catOn = ui.communityCat === FREE_SHARE_CAT;
+    html += '<div class="comm-quick" role="group" aria-label="무료 나눔 빠른 필터">' +
+      '<button type="button" class="cat-chip' + (catOn ? '' : ' is-active') + '" data-action="community-cat" data-c="all" aria-pressed="' + (catOn ? 'false' : 'true') + '">전체 글</button>' +
+      '<button type="button" class="cat-chip cat-chip-free' + (catOn ? ' is-active' : '') + '" data-action="community-cat" data-c="' + esc(FREE_SHARE_CAT) + '" aria-pressed="' + (catOn ? 'true' : 'false') + '">' + esc(FREE_SHARE_CAT) + '</button>' +
+    '</div>';
+    if (catOn) html += '<div class="free-share-notice is-board" id="free-share-board-notice" role="note">' + esc(FREE_SHARE_NOTICE) + '</div>';
     html += '<button type="button" class="btn btn-primary btn-block comm-write" data-action="open-sheet" data-sheet="community_post">＋ 글 쓰기</button>';
 
     if (sc === 'mokjang' && !mk) {
@@ -3625,9 +3758,11 @@
 
     var list = communityPostsForScope(sc);
     var title = sc === 'mine' ? '📝 내가 쓴 글' : (sc === 'mokjang' ? '🏡 우리 ' + g + ' 나눔' : '🌏 전체 공개 나눔');
+    if (catOn) title = '🎁 무료 나눔 글';
     html += '<h3 class="list-title comm-list-title">' + title + ' <small>' + list.length + '개</small></h3>';
     if (!list.length) {
-      if (sc === 'mine') html += emptyBox('📝', '아직 쓴 글이 없어요', '‘＋ 글 쓰기’로 첫 나눔을 남겨 보세요. 🔒 나만 보기로 적어 두어도 돼요.');
+      if (catOn) html += emptyBox('🎁', '아직 무료 나눔 글이 없어요', '나누고 싶은 물건이 있으면 ‘＋ 글 쓰기’에서 🎁 무료 나눔을 골라 올려 보세요.');
+      else if (sc === 'mine') html += emptyBox('📝', '아직 쓴 글이 없어요', '‘＋ 글 쓰기’로 첫 나눔을 남겨 보세요. 🔒 나만 보기로 적어 두어도 돼요.');
       else if (sc === 'mokjang') html += emptyBox('🏡', '아직 우리 ' + g + ' 나눔이 없어요', '우리 ' + g + ' 식구들과 나눌 첫 글을 올려 보세요.');
       else html += emptyBox('💬', '아직 전체 공개 글이 없어요', '‘＋ 글 쓰기’로 은혜와 일상을 나눠 보세요.');
     } else {
@@ -3668,6 +3803,12 @@
       if (input) input.focus();
       return;
     }
+    var cpost = findCommunityPost(pid);
+    if (cpost && cpost.category === FREE_SHARE_CAT && looksLikeSaleRequest(body)) {
+      toast('🛡️ 🎁 무료 나눔 댓글에는 판매·가격 흥정·배송비 요구를 적을 수 없어요.');
+      if (input) input.focus();
+      return;
+    }
     await dbAdd('community_comments', {
       id: uid('cc'), post_id: pid, user_id: myId(), author_name: myName(), body: body.slice(0, 300),
       is_sample: false, created_at: new Date().toISOString()
@@ -3699,6 +3840,7 @@
   function sheetTitle(type) {
     var g = grp();
     if (type === 'bible') return '📖 오늘 읽은 말씀 기록';
+    if (type === 'listen') return '🎧 오늘 들은 말씀 기록';
     if (type === 'transcription') return '✍️ 오늘의 필사 기록';
     if (type === 'prayer') return '🙏 기도 제목 올리기';
     if (type === 'join') return '🏡 초대코드로 ' + g + ' 참여';
@@ -3728,6 +3870,7 @@
 
   function sheetSubmitLabel(type) {
     if (type === 'bible') return '기록 저장';
+    if (type === 'listen') return '듣기 저장';
     if (type === 'transcription') return '필사 저장';
     if (type === 'prayer') return '올리기';
     if (type === 'join') return '참여하기';
@@ -3846,7 +3989,7 @@
   // 시작 책·장·절 · 끝 책·장·절을 서로 맞춰 다시 채우고, 아래 미리보기 문구를 고칩니다. (v0.2.3)
   // changed = 방금 바뀐 칸: book · chapter · verse · book-end · chapter-end · verse-end
 
-  var ref3Touched = { f: false, 'f-tr': false };
+  var ref3Touched = { f: false, 'f-tr': false, 'f-ls': false };
 
   function ref3Html(p) {
     var defBook = BIBLE_BOOKS.old[0];
@@ -3872,7 +4015,7 @@
       '</div>';
   }
 
-  function ref3PreviewId(p) { return p === 'f-tr' ? 'tr-ref-preview' : 'bible-range-preview'; }
+  function ref3PreviewId(p) { return p === 'f-tr' ? 'tr-ref-preview' : (p === 'f-ls' ? 'listen-range-preview' : 'bible-range-preview'); }
 
   // 폼에 지금 적힌 책·장·절을 읽어 다듬습니다.
   function ref3Read(p) {
@@ -3883,9 +4026,14 @@
     });
   }
 
-  // 미리보기 글: 성경 읽기 ‘📖 베드로후서 1:1 ~ 요한일서 2:10 (5장)’ · 필사 ‘✍️ 시편 119:1–16’
+  // 미리보기 글: 성경 읽기 ‘📖 베드로후서 1:1 ~ 요한일서 2:10 (5장)’ · 필사 ‘✍️ 시편 119:1–16’ · 성경 듣기 ‘🎧 시편 23장’
   function ref3PreviewText(p, r) {
     if (p === 'f-tr') return '✍️ ' + verseSpanText(r);
+    if (p === 'f-ls') {
+      if (!r.verse) return '🎧 ' + bibleRangeText(r.book, r.chapter, r.chapterEnd, r.bookEnd);
+      var lTotal = bibleRangeChapters(r.book, r.chapter, r.bookEnd, r.chapterEnd);
+      return '🎧 ' + verseSpanText(r) + (lTotal > 1 ? ' (' + lTotal + '장)' : '');
+    }
     if (!r.verse) return '📖 ' + bibleRangeText(r.book, r.chapter, r.chapterEnd, r.bookEnd);
     var total = bibleRangeChapters(r.book, r.chapter, r.bookEnd, r.chapterEnd);
     return '📖 ' + verseSpanText(r) + (total > 1 ? ' (' + total + '장)' : '');
@@ -3951,11 +4099,12 @@
   // change · input 이벤트가 3칸 선택기의 어느 칸인지 알아냅니다. → [prefix, 칸이름] 또는 null
   function ref3EventMatch(t, evType) {
     if (!t || !t.id || !ui.sheet) return null;
-    if (ui.sheet !== 'bible' && ui.sheet !== 'transcription') return null;
-    var m = /^(f(?:-tr)?)-(book|chapter|verse|book-end|chapter-end|verse-end)$/.exec(t.id);
+    if (ui.sheet !== 'bible' && ui.sheet !== 'transcription' && ui.sheet !== 'listen') return null;
+    var m = /^(f(?:-tr|-ls)?)-(book|chapter|verse|book-end|chapter-end|verse-end)$/.exec(t.id);
     if (!m) return null;
     if (m[1] === 'f' && ui.sheet !== 'bible') return null;
     if (m[1] === 'f-tr' && ui.sheet !== 'transcription') return null;
+    if (m[1] === 'f-ls' && ui.sheet !== 'listen') return null;
     if (evType === 'input' && m[2] !== 'verse' && m[2] !== 'verse-end') return null;
     return [m[1], m[2]];
   }
@@ -4079,7 +4228,9 @@
           ? '‘전체 공개’는 공동체 누구나, ‘우리 ' + g + '’은 같은 ' + g + ' 식구끼리만, ‘나만 보기’는 나만 볼 수 있어요.'
           : '지금은 ' + g + '에 참여하기 전이라 ‘우리 ' + g + '’은 고를 수 없어요. ' + g + '에 참여하면 함께 보는 글이 켜져요.') + '</p></div>' +
       '<div class="form-row"><span class="form-label">어떤 나눔인가요? <span class="opt">(선택)</span></span>' +
-        radioChips('category', COMMUNITY_CATS, defCat) + '</div>' +
+        radioChips('category', COMMUNITY_CATS, defCat) +
+        '<div class="free-share-notice' + (defCat === FREE_SHARE_CAT ? '' : ' is-hidden') + '" id="free-share-notice" role="note">' + esc(FREE_SHARE_NOTICE) + '</div>' +
+      '</div>' +
       '<div class="form-row"><label class="form-label" for="f-cp-title">제목 <span class="opt">(선택)</span></label>' +
         '<input class="form-input" id="f-cp-title" type="text" name="title" maxlength="60" placeholder="예) 오늘 말씀에서 받은 은혜" value="' + esc(p ? p.title : '') + '"></div>' +
       '<div class="form-row"><label class="form-label" for="f-cp-body">나눌 글 (필수)</label>' +
@@ -4157,6 +4308,21 @@
         (mk
           ? '<label class="form-check"><input type="checkbox" name="share" value="1"' + (shareChecked ? ' checked' : '') + '><span>우리 ' + grpEsc() + ' 나눔 피드에 함께 나누기</span></label>'
           : '<label class="form-check is-off"><input type="checkbox" name="share" value="1" disabled><span>우리 ' + grpEsc() + ' 나눔 피드에 함께 나누기 — ' + grpEsc() + '에 참여하면 켜져요</span></label>');
+    }
+
+    if (type === 'listen') {
+      ref3Touched['f-ls'] = false;
+      return '' +
+        '<div class="form-row"><label class="form-label" for="f-ls-date">날짜</label>' +
+          '<input class="form-input" id="f-ls-date" type="date" name="log_date" value="' + today() + '" max="' + today() + '"></div>' +
+        '<div class="form-row"><span class="form-label" id="f-ls-ref-label">들은 말씀 구절 <span class="opt">(책 · 장 · 절)</span></span>' +
+          ref3Html('f-ls') +
+          '<p class="range-preview" id="listen-range-preview" aria-live="polite">🎧 ' + esc(bibleRangeText(BIBLE_BOOKS.old[0], 1, 1, BIBLE_BOOKS.old[0])) + '</p>' +
+          '<p class="form-help">한 장만 들으셨으면 <b>끝</b>은 그대로 두세요. 베드로후서 다음에 요한일서처럼 <b>책이 바뀌어 이어 들으셨다면 끝 책</b>을 바꿔 주세요. 듣는 장수로 셉니다. <b>절</b>은 비워 두어도 돼요.</p>' +
+        '</div>' +
+        '<div class="form-row"><label class="form-label" for="f-ls-memo">짧은 메모 <span class="opt">(선택)</span></label>' +
+          '<textarea class="form-textarea" id="f-ls-memo" name="memo" maxlength="300" placeholder="들으시며 마음에 남은 것을 짧게 적어 보세요."></textarea></div>' +
+        '<p class="form-help">🎧 앱은 음원·성경 본문을 저장하지 않아요. 들으신 책·장·절과 나만의 메모만 기록합니다.</p>';
     }
 
     if (type === 'prayer') {
@@ -4303,6 +4469,10 @@
         '<div class="form-row"><label class="form-label" for="f-se-goal">하루 기도 목표</label>' +
           '<select class="form-select" id="f-se-goal" name="prayer_goal_min">' + goalOpts + '</select></div>' +
         '<label class="form-check"><input type="checkbox" name="large_text" id="f-se-large" value="1"' + (Prefs.data.large_text ? ' checked' : '') + '><span>🔠 어르신 큰 글씨 모드 — 글씨와 버튼을 크게 보여 드려요 (홈 화면에서도 켜고 끌 수 있어요)</span></label>' +
+        '<div class="share-block" id="settings-share"><h3 class="share-head">📤 ' + esc(APP_CONFIG.appName) + ' 초대하기</h3>' +
+          '<p class="form-help">카톡·문자·밴드·페북으로 이 앱을 바로 나눠 드려요. 링크만 누르면 설치 없이 열립니다.</p>' +
+          shareCardHtml({ key: 'app-settings', text: '매일 말씀·기도·나눔을 함께하는 무료 신앙 웹앱 ‘' + APP_CONFIG.appName + '’을 함께해요. 링크만 누르면 바로 열려요.' }) +
+        '</div>' +
         '<div class="scope-help"><span>앱 이름 <b>' + esc(APP_CONFIG.appName) + '</b> · ' + esc(APP_CONFIG.appTagline) + ' · 버전 ' + esc(APP_CONFIG.version) + ' (' + esc(APP_CONFIG.phaseLabel) + ')<br>저장 방식: <b>' + esc(Storage.driverLabel || Storage.name) + '</b></span></div>' +
         '<button type="button" class="btn btn-danger btn-block" data-action="reset-demo">🔄 데모 데이터 처음으로 되돌리기</button>' +
         '<p class="form-help">‘되돌리기’는 이 기기에 저장된 앱 데이터를 모두 지우고 예시 상태로 다시 시작합니다.</p>';
@@ -4385,6 +4555,26 @@
       await dbAdd('bible_logs', blRow);
       closeSheet(); render();
       toast('📖 ' + (verseSpan ? (verseSpan + (totalChapters > 1 ? ' (' + totalChapters + '장)' : '')) : bibleRangeText(book, chapter, chapterEnd, bookEnd)) + ' 기록을 저장했어요.');
+      return;
+    }
+
+    if (type === 'listen') {
+      var lr = ref3Read('f-ls');
+      var lbook = lr.book, lbookEnd = lr.bookEnd;
+      if (!lbook || ALL_BOOKS.indexOf(lbook) < 0) throw new Error('시작 책을 골라 주세요.');
+      if (ALL_BOOKS.indexOf(lbookEnd) < 0) lbookEnd = lbook;
+      var lchap = lr.chapter, lchapEnd = lr.chapterEnd;
+      var ltotal = bibleRangeChapters(lbook, lchap, lbookEnd, lchapEnd);
+      var ltest = BIBLE_BOOKS.new.indexOf(lbook) >= 0 ? 'new' : 'old';
+      var lspan = lr.verse ? verseSpanText(lr) : '';
+      await dbAdd('bible_listen_logs', {
+        id: uid('ll'), user_id: myId(), log_date: val('log_date') || today(), testament: ltest,
+        book: lbook, chapter: lchap, book_end: lbookEnd, chapter_end: lchapEnd,
+        verse_range: lspan, completed: true, memo: val('memo'),
+        is_sample: false, created_at: new Date().toISOString()
+      });
+      closeSheet(); render();
+      toast('🎧 ' + (lspan ? (lspan + (ltotal > 1 ? ' (' + ltotal + '장)' : '')) : bibleRangeText(lbook, lchap, lchapEnd, lbookEnd)) + ' 들은 말씀을 기록했어요.');
       return;
     }
 
@@ -4806,6 +4996,10 @@
       if (looksLikeMoneyRequest([cpTitle, cpBody].join(' '))) {
         throw new Error('계좌번호·헌금 안내 문구는 나눔 글에 적을 수 없어요. 은혜와 일상만 편안히 나눠 주세요.');
       }
+      // v0.2.6: 🎁 무료 나눔 글에는 판매·가격 흥정·배송비/송금 요구를 적을 수 없어요
+      if (cpCat === FREE_SHARE_CAT && looksLikeSaleRequest([cpTitle, cpBody].join(' '))) {
+        throw new Error('🎁 무료 나눔에는 판매·가격 흥정·배송비/송금 요구를 적을 수 없어요. 순수한 나눔만 올려 주세요.');
+      }
       var cpNow = new Date().toISOString();
       var cpCtx = ui.sheetCtx || {};
       if (cpCtx.id) {
@@ -4817,6 +5011,7 @@
           mokjang_id: cpVis === 'mokjang' ? (cpMk ? cpMk.id : cpRow.mokjang_id) : null, updated_at: cpNow
         });
         ui.communityScope = cpVis === 'private' ? 'mine' : cpVis;
+        ui.communityCat = 'all';
         closeSheet(); render();
         toast('💬 글을 고쳤어요.');
         return;
@@ -4828,6 +5023,7 @@
         is_sample: false, created_at: cpNow, updated_at: cpNow
       });
       ui.communityScope = cpVis === 'private' ? 'mine' : cpVis;
+      ui.communityCat = 'all';
       closeSheet(); render();
       toast(cpVis === 'private' ? '🔒 나만 보기 글로 저장했어요.' : (cpVis === 'mokjang' ? '🏡 우리 ' + grp() + '에 글을 올렸어요.' : '🌏 전체 공개로 글을 올렸어요.'));
       return;
@@ -4937,7 +5133,7 @@
 
   async function deleteRow(collection, id) {
     var labels = {
-      bible_logs: '이 말씀 읽기 기록', transcription_logs: '이 필사 기록', prayer_requests: '이 기도 제목',
+      bible_logs: '이 말씀 읽기 기록', bible_listen_logs: '이 말씀 듣기 기록', transcription_logs: '이 필사 기록', prayer_requests: '이 기도 제목',
       study_links: '이 링크', mission_updates: '이 선교 소식', worship_links: '이 찬양 링크',
       promise_items: '이 주님과의 약속', gratitude_notes: '이 감사 한 줄', encouragement_notes: '이 응원 쪽지', stamp_logs: '이 도장',
       worship_items: '이 예배', church_events: '이 일정', personal_todos: '이 할 일', personal_notes: '이 메모',
@@ -4999,6 +5195,72 @@
     await dbSaveProfile({ mokjang_id: null });
     render();
     toast(grp() + '에서 나왔어요. 초대코드로 언제든 다시 참여할 수 있어요.');
+  }
+
+  /* ---------- 📤 v0.2.6: 간편 공유 바 (카톡·문자 · 밴드 · 페북 · URL 복사 — 0원, API 키 없음) ----------
+     · 휴대폰처럼 Web Share API(navigator.share)가 있는 기기에는 ‘📤 공유하기 (카톡·문자 등)’ 큰 버튼을,
+       언제나 쓰는 대체 버튼(밴드 · 페북 · URL 복사)을 한 줄에 함께 보여 줍니다.
+     · 🔒 나만 보기(private) 기도 제목에는 공유 바를 만들지 않습니다. */
+
+  function appShareUrl() {
+    try {
+      if (/^https?:$/.test(location.protocol)) return location.href.split('#')[0];
+    } catch (e) { /* ignore */ }
+    return APP_CONFIG.publicUrl || '';
+  }
+
+  function shareItem(o) {
+    o = o || {};
+    var url = o.url || appShareUrl();
+    var text = String(o.text || (APP_CONFIG.appName + ' — ' + APP_CONFIG.appTagline)).slice(0, 400);
+    return { title: o.title || APP_CONFIG.appName, text: text, url: url };
+  }
+
+  function shareBandHref(text, url) {
+    return 'https://band.us/plugin/share?body=' + encodeURIComponent(text + '\n' + url) + '&route=' + encodeURIComponent(url);
+  }
+
+  function shareFacebookHref(url) {
+    return 'https://www.facebook.com/sharer/sharer.php?u=' + encodeURIComponent(url);
+  }
+
+  function shareCardHtml(o) {
+    o = o || {};
+    var d = shareItem(o);
+    var native = !!(navigator.share);
+    var key = o.key || 'app';
+    var compact = !!o.compact;
+    var html = '<div class="share-bar' + (compact ? ' is-compact' : '') + '" data-share-key="' + esc(key) + '">';
+    if (native) {
+      html += '<button type="button" class="share-native" data-action="share-native" data-share-title="' + esc(d.title) + '" data-share-text="' + esc(d.text) + '" data-share-url="' + esc(d.url) + '">📤 공유하기 (카톡·문자 등)</button>';
+    }
+    html += '<div class="share-row">' +
+      '<a class="share-btn share-band" href="' + esc(shareBandHref(d.text, d.url)) + '" target="_blank" rel="noopener noreferrer" aria-label="밴드로 공유">밴드</a>' +
+      '<a class="share-btn share-fb" href="' + esc(shareFacebookHref(d.url)) + '" target="_blank" rel="noopener noreferrer" aria-label="페이스북으로 공유">페북</a>' +
+      '<button type="button" class="share-btn share-copy" data-action="share-copy" data-share-url="' + esc(d.url) + '">URL 복사</button>' +
+    '</div>' +
+    '</div>';
+    return html;
+  }
+
+  function copyShareUrl(text) {
+    var url = String(text || appShareUrl());
+    function done() { toast('링크를 복사했어요! 카톡방에 붙여넣기 하세요'); }
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = url; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+      } catch (e) {
+        toast('복사가 안 되면 주소를 길게 눌러 복사해 주세요: ' + url);
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(done, fallback);
+    } else fallback();
   }
 
   function copyText(text) {
@@ -5215,6 +5477,14 @@
     document.title = communityName() ? (APP_CONFIG.appName + ' · ' + communityName()) : APP_CONFIG.appName;
     var tl = document.getElementById('tab-label-mokjang');
     if (tl) tl.textContent = grp();
+    var sl = document.getElementById('side-label-mokjang');
+    if (sl) sl.textContent = grp();
+    var sbn = document.getElementById('side-brand-name');
+    if (sbn) sbn.textContent = APP_CONFIG.appName;
+    var sbt = document.getElementById('side-brand-tagline');
+    if (sbt) sbt.textContent = APP_CONFIG.appTagline;
+    var sbc = document.getElementById('side-church');
+    if (sbc) sbc.textContent = brandSubtitle();
     var mjDesc = document.querySelector('meta[name="description"]');
     if (mjDesc) mjDesc.setAttribute('content', APP_CONFIG.appName + ' — ' + APP_CONFIG.appTagline + ' · 성경 읽기·필사·기도·' + grp() + ' 나눔·선교·찬양');
   }
@@ -5238,6 +5508,21 @@
       tabs[i].classList.toggle('is-active', on);
       if (on) tabs[i].setAttribute('aria-current', 'page'); else tabs[i].removeAttribute('aria-current');
     }
+    // v0.2.6: PC 왼쪽 메뉴바 — 지금 보고 있는 탭·바로가기를 환하게 표시
+    var sideTabs = document.querySelectorAll('#side-nav [data-side-tab]');
+    for (var si = 0; si < sideTabs.length; si++) {
+      var sOn = sideTabs[si].getAttribute('data-side-tab') === ui.tab;
+      sideTabs[si].classList.toggle('is-active', sOn);
+      if (sOn) sideTabs[si].setAttribute('aria-current', 'page'); else sideTabs[si].removeAttribute('aria-current');
+    }
+    var sideSubs = document.querySelectorAll('#side-nav [data-side-sub]');
+    for (var sj = 0; sj < sideSubs.length; sj++) {
+      var subOn = (ui.tab === 'today') && ((ui.todaySub && ui.todaySub !== 'main') ? ui.todaySub : '') === sideSubs[sj].getAttribute('data-side-sub');
+      sideSubs[sj].classList.toggle('is-active', subOn);
+      if (subOn) sideSubs[sj].setAttribute('aria-current', 'page'); else sideSubs[sj].removeAttribute('aria-current');
+    }
+    var sideLarge = document.getElementById('side-large-btn');
+    if (sideLarge) sideLarge.setAttribute('aria-pressed', Prefs.data.large_text ? 'true' : 'false');
     if (ui.tab === 'prayer') paintTimer();
     if (ui.tab === 'today' && ui.todaySub === 'notes') filterNoteList();
   }
@@ -5267,6 +5552,7 @@
       if (action === 'backdrop') { if (e.target === el) closeSheet(); return; }
       if (action === 'close-sheet') { closeSheet(); return; }
       if (action === 'tab') { e.preventDefault(); setTab(el.getAttribute('data-tab')); return; }
+      if (action === 'side-tab') { e.preventDefault(); setTab(el.getAttribute('data-tab')); return; }
       if (action === 'open-sheet') {
         e.preventDefault();
         openSheet(el.getAttribute('data-sheet'), {
@@ -5322,6 +5608,7 @@
       if (action === 'empathy') { run(function () { return toggleEmpathy(el.getAttribute('data-id')); }); return; }
       // ── v0.2.4 동작 ──
       if (action === 'today-sub') {
+        ui.tab = 'today';
         ui.todaySub = el.getAttribute('data-sub') || 'main';
         if (ui.todaySub === 'calendar') prepCal();
         render();
@@ -5339,6 +5626,32 @@
       if (action === 'note-edit') { openSheet('personal_note', { id: el.getAttribute('data-id') }); return; }
       // ── v0.2.5 동작 ──
       if (action === 'community-scope') { ui.communityScope = el.getAttribute('data-f') || 'public'; render(); return; }
+      // ── v0.2.6 동작 ──
+      if (action === 'community-cat') {
+        var newCat = el.getAttribute('data-c') || 'all';
+        ui.communityCat = (newCat === FREE_SHARE_CAT) ? FREE_SHARE_CAT : 'all';
+        render();
+        return;
+      }
+      if (action === 'share-copy') { copyShareUrl(el.getAttribute('data-share-url') || appShareUrl()); return; }
+      if (action === 'share-native') {
+        var shUrl = el.getAttribute('data-share-url') || appShareUrl();
+        if (navigator.share) {
+          run(function () {
+            return navigator.share({
+              title: el.getAttribute('data-share-title') || APP_CONFIG.appName,
+              text: el.getAttribute('data-share-text') || '',
+              url: shUrl
+            }).catch(function (err) {
+              if (err && err.name === 'AbortError') return;
+              copyShareUrl(shUrl);
+            });
+          });
+        } else {
+          copyShareUrl(shUrl);
+        }
+        return;
+      }
       if (action === 'cpost-like') { run(function () { return toggleCommunityLike(el.getAttribute('data-id')); }); return; }
       if (action === 'cpost-thread') {
         var thId = el.getAttribute('data-id');
@@ -5394,6 +5707,12 @@
       if (t && t.name === 'category' && t.type === 'radio' && ui.sheet === 'promise') {
         var zone = document.getElementById('promise-item-zone');
         if (zone) zone.innerHTML = promiseItemZone(t.value, '');
+        return;
+      }
+      // v0.2.6: 나눔 글 갈래에서 🎁 무료 나눔을 고르면 안전 안내를 바로 보여 줍니다
+      if (t && t.name === 'category' && t.type === 'radio' && ui.sheet === 'community_post') {
+        var fsn = document.getElementById('free-share-notice');
+        if (fsn) fsn.classList.toggle('is-hidden', t.value !== FREE_SHARE_CAT);
         return;
       }
       // v0.2.3: 성경 읽기 · 필사 기록의 ‘책 · 장 · 절’ 3칸 선택기 — 책을 바꾸면 장 선택지를 다시 채우고,

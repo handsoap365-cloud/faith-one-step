@@ -2472,3 +2472,235 @@ body.large-text .ccomment-form input { font-size: 19px; }
   .ccomment-form input { padding: 8px 11px; }
   .ccomment-form .btn { padding: 8px 12px; }
 }
+
+/* =============================================================================
+   v0.2.6 — 🎧 성경 듣기 · 🎁 무료 나눔 · 📤 간편 공유 바 · 💻 PC 왼쪽 세로 메뉴바
+   ============================================================================= */
+
+/* ---------- 말씀·필사: 통독 · 듣기 · 필사 합계 한 줄 ---------- */
+.word-substats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .74);
+  border: 1px solid var(--line);
+  font-size: 13.5px;
+  color: var(--ink-3);
+}
+.word-substats .wss-item { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.word-substats .wss-item b { font-weight: 700; color: var(--ink-2); }
+.word-substats .wss-item strong { font-weight: 800; color: var(--sky-700); font-size: 15px; }
+
+/* ---------- 🎧 성경 듣기 기록 카드 ---------- */
+.log-item.is-listen { background: #F6FAFE; border-color: var(--sky-200); }
+.log-item.is-listen .log-bullet { background: var(--sky-100); }
+.listen-strip strong { color: var(--sky-700); }
+
+/* ---------- 🎁 무료 나눔 (갈래 태그 · 빠른 필터 · 안전 안내) ---------- */
+.chip-soft.chip-free { background: var(--sage-100); color: var(--sage-700); }
+.free-share-notice {
+  margin-top: 8px;
+  padding: 10px 13px;
+  border-radius: 13px;
+  background: var(--gold-50);
+  border: 1.5px dashed var(--gold-300);
+  color: var(--gold-600);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.55;
+  word-break: keep-all;
+}
+.free-share-notice.is-hidden { display: none; }
+.free-share-notice.is-board { margin-top: 0; }
+.comm-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.cat-chip {
+  min-height: var(--tap);
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 14.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.cat-chip.is-active { background: var(--sky-100); border-color: var(--sky-300); color: var(--sky-700); }
+.cat-chip-free.is-active { background: var(--gold-100); border-color: var(--gold-300); color: var(--gold-600); }
+
+/* ---------- 📤 간편 공유 바 (Web Share · 밴드 · 페북 · URL 복사) ---------- */
+.share-block {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.share-head { font-size: 15.5px; font-weight: 800; color: var(--ink-2); letter-spacing: -.01em; }
+.share-bar { display: flex; flex-direction: column; gap: 8px; }
+.share-native {
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #F7DA86 0%, #E9B949 100%);
+  color: #59400A;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -.01em;
+  box-shadow: 0 6px 14px rgba(217, 164, 65, .28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform .12s ease;
+}
+.share-native:active { transform: scale(.98); }
+.share-row { display: flex; gap: 8px; }
+.share-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 8px 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+  border: 1.5px solid var(--line-2);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform .12s ease, background .15s;
+}
+.share-btn:active { transform: scale(.96); }
+.share-band { background: var(--sage-100); border-color: #BFDCC6; color: var(--sage-700); }
+.share-fb { background: #E9F0FB; border-color: #C3D5EE; color: #2F5C99; }
+.share-copy { background: var(--sky-50); border-color: var(--sky-200); color: var(--sky-700); }
+.share-bar.is-compact { gap: 6px; }
+.share-bar.is-compact .share-native { min-height: 48px; font-size: 15.5px; border-radius: 14px; }
+.share-bar.is-compact .share-btn { min-height: 44px; font-size: 14px; }
+.prayer-share { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line-2); }
+.cal-share { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line-2); }
+.mj-share { margin-top: 10px; }
+#mokjang-share { margin-top: 14px; }
+
+/* ---------- 💻 PC용 왼쪽 세로 메뉴바 (>= 960px에서만) ---------- */
+.side-nav { display: none; }
+
+@media (min-width: 960px) {
+  body {
+    background:
+      radial-gradient(1100px 520px at 8% -8%, #DCEEFC 0%, rgba(220, 238, 252, 0) 62%),
+      radial-gradient(900px 480px at 100% 0%, #FDF1D8 0%, rgba(253, 241, 216, 0) 58%),
+      #E6EDF4;
+    background-attachment: fixed;
+  }
+  .app {
+    max-width: 1040px;
+    min-height: calc(100dvh - 48px);
+    margin: 24px auto;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "side main";
+    border-radius: 32px;
+    overflow: visible;
+    background: var(--ivory);
+    box-shadow: 0 30px 70px rgba(42, 68, 100, .16);
+  }
+  .app-header { display: none; }
+  .tabbar { display: none; }
+  .side-nav {
+    display: block;
+    grid-area: side;
+    position: relative;
+    border-radius: 32px 0 0 32px;
+    border-right: 1px solid var(--line);
+    background: linear-gradient(180deg, #F7F2E7 0%, #FBF8F0 55%, #F5F0E5 100%);
+  }
+  .side-inner {
+    position: sticky;
+    top: 24px;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+    padding: 26px 16px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    scrollbar-width: thin;
+  }
+  .side-brand { display: flex; align-items: center; gap: 10px; }
+  .side-mark { width: 40px; height: 40px; border-radius: 13px; }
+  .side-mark svg { width: 22px; height: 22px; }
+  .side-brand-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  .side-brand-text strong { font-size: 18px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); white-space: nowrap; }
+  .side-brand-text span { font-size: 12.5px; font-weight: 700; color: var(--gold-600); white-space: nowrap; }
+  .side-church {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink-3);
+    background: rgba(255, 255, 255, .72);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 8px 10px;
+    line-height: 1.4;
+    word-break: keep-all;
+  }
+  .side-group { display: flex; flex-direction: column; gap: 4px; }
+  .side-cap { padding: 4px 8px 2px; font-size: 11.5px; font-weight: 800; letter-spacing: .08em; color: var(--ink-3); }
+  .side-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    border-radius: 13px;
+    border: 1.5px solid transparent;
+    background: transparent;
+    color: var(--ink-2);
+    font-size: 15px;
+    font-weight: 700;
+    text-align: left;
+    white-space: nowrap;
+    transition: background .15s, color .15s, border-color .15s;
+  }
+  .side-item:hover { background: rgba(255, 255, 255, .78); }
+  .side-item .side-ico { flex: none; width: 24px; text-align: center; font-size: 16px; }
+  .side-item.is-active { background: var(--sky-100); border-color: var(--sky-300); color: var(--sky-700); }
+  .side-item[aria-pressed="true"] { background: var(--gold-100); border-color: var(--gold-300); color: var(--gold-600); }
+  .side-short { font-size: 14px; }
+  .side-bottom { margin-top: auto; padding-top: 10px; border-top: 1px dashed var(--line-2); }
+  .side-large { font-size: 14.5px; }
+  .view {
+    grid-area: main;
+    width: 100%;
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 30px 28px 56px;
+  }
+}
+
+/* ---------- v0.2.6 큰 글씨 모드 ---------- */
+body.large-text .word-substats { font-size: 15.5px; }
+body.large-text .word-substats .wss-item strong { font-size: 17px; }
+body.large-text .free-share-notice { font-size: 15.5px; }
+body.large-text .cat-chip { font-size: 16.5px; }
+body.large-text .share-head { font-size: 17.5px; }
+body.large-text .share-native { font-size: 19px; min-height: 58px; }
+body.large-text .share-btn { font-size: 17px; }
+body.large-text .side-item { font-size: 17px; }
+body.large-text .side-short { font-size: 16px; }
+
+@media (max-width: 359px) {
+  .share-btn { font-size: 13.5px; padding: 8px 4px; }
+  .cat-chip { padding: 8px 12px; font-size: 14px; }
+}
