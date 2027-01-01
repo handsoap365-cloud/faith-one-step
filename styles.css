@@ -1977,45 +1977,55 @@ body.large-text .ref3-row .form-select { padding-right: 30px; background-positio
      · ⚙ 예배 구성하기 (아래는 모두 큰 글씨 모드에서도 읽기 쉽게 키웁니다)
    ===================================================================== */
 
-/* ---------- ⛪ 이번 주 나의 예배 생활 ---------- */
+/* ---------- ⛪ 이번 주 나의 예배 생활 — v0.2.5 컴팩트 주간 매트릭스 ----------
+   (거대한 예배 카드 5장 → 일주일 달력 모양의 표 하나. 높이를 절반 이하로 줄였습니다) */
 .worship-card {
-  padding: 18px 16px 16px;
+  padding: 12px 10px 12px;
   background: linear-gradient(160deg, #FFFFFF 0%, #F7FBFF 55%, #FFFBF0 100%);
   border-color: var(--sky-200);
 }
-.worship-sub { margin: 0 2px 10px; font-size: 13.5px; color: var(--ink-3); font-weight: 600; line-height: 1.5; }
-.ws-list { display: flex; flex-direction: column; gap: 8px; }
-.ws-item { padding: 9px 6px 10px; border-radius: 16px; background: rgba(255, 255, 255, .78); border: 1px solid var(--line); }
-.ws-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 4px 6px; }
-.ws-name { font-size: 16px; font-weight: 800; color: var(--ink); letter-spacing: -.01em; line-height: 1.35; min-width: 0; }
-.ws-meta { flex: none; font-size: 12.5px; font-weight: 700; color: var(--ink-3); white-space: nowrap; }
-.ws-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 4px; }
+.wcard-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; }
+.wcard-head h2 { font-size: 16.5px; font-weight: 800; letter-spacing: -.01em; color: var(--ink); line-height: 1.35; }
+.worship-actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.wm-count { flex: 1; min-width: 0; font-size: 13px; font-weight: 800; color: var(--sky-700); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.worship-actions .btn { flex: none; min-height: var(--tap); padding: 6px 11px; font-size: 13.5px; border-radius: 12px; white-space: nowrap; }
+
+.wm { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.wm-row { display: grid; grid-template-columns: 46px repeat(7, minmax(0, 1fr)); gap: 3px; align-items: stretch; }
+.wm-head { align-items: end; }
+.wm-hd { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; min-height: 30px; line-height: 1.15; }
+.wm-wd { font-size: 12px; font-weight: 800; color: var(--ink-3); }
+.wm-date { font-size: 10.5px; font-weight: 700; color: #97A5B6; }
+.wm-hd.is-sun .wm-wd, .wm-hd.is-sun .wm-date { color: #C2575B; }
+.wm-hd.is-sat .wm-wd, .wm-hd.is-sat .wm-date { color: var(--sky-700); }
+.wm-hd.is-today .wm-wd { color: var(--sky-700); }
+.wm-hd.is-today::after { content: ""; position: absolute; left: 50%; bottom: -3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--sky-500); }
+
+.wm-name { display: flex; align-items: center; min-width: 0; padding-right: 2px; }
+.wm-short { display: block; font-size: 11px; font-weight: 800; color: var(--ink-2); line-height: 1.22; letter-spacing: -.02em; word-break: keep-all; text-align: left; }
 .ws-day {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  min-height: 62px;
-  padding: 5px 2px;
-  border-radius: 13px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0;
+  border-radius: 11px;
   border: 1.5px solid var(--line);
   background: var(--paper-2);
   color: var(--ink-2);
-  font-weight: 700;
-  line-height: 1.15;
+  line-height: 1;
   transition: transform .12s ease, background .15s, border-color .15s;
 }
-.ws-day:active { transform: scale(.95); }
-.ws-wd { font-size: 12px; font-weight: 800; color: var(--ink-3); }
-.ws-num { font-size: 12.5px; font-weight: 700; color: var(--ink-3); }
-.ws-mark { font-size: 20px; font-weight: 800; min-height: 24px; line-height: 1.15; color: #C8443F; }
+.ws-day:active { transform: scale(.94); }
+.ws-mark { font-size: 17px; font-weight: 800; line-height: 1; color: #C8443F; }
 .ws-day.is-today { box-shadow: inset 0 0 0 2px var(--sky-300); }
-.ws-day.is-future { background: transparent; border-style: dashed; opacity: .72; }
+.ws-day.is-future { background: transparent; border-style: dashed; opacity: .55; }
 .ws-day.is-on { background: #FFF3D9; border-color: #E7BE6B; }
-.ws-day.is-on .ws-wd, .ws-day.is-on .ws-num { color: #7A5310; }
-.worship-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.worship-actions .btn { flex: 1 1 130px; }
+/* 못한 날: 아무 표시도 하지 않고, 자그마한 회색 점만 조용히 남깁니다 (빨간 X 없음) */
+.ws-day:not(.is-on):not(.is-future)::after { content: ""; position: absolute; left: 50%; bottom: 5px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #D3DDE8; }
+.wm-off { display: grid; place-items: center; min-height: var(--tap); font-size: 11px; font-weight: 700; color: #CFD8E2; }
 
 /* ---------- 🧰 나의 하루 관리 (홈 바로가기) ---------- */
 .dayhub-card {
@@ -2260,12 +2270,16 @@ body.large-text .ref3-row .form-select { padding-right: 30px; background-positio
 .wcfg-custom .wcfg-main { flex: 1 1 110px; }
 
 /* ---------- v0.2.4 큰 글씨 모드 ---------- */
-body.large-text .worship-sub, body.large-text .subview-sub { font-size: 15.5px; }
-body.large-text .ws-name { font-size: 19px; }
-body.large-text .ws-meta { font-size: 14px; }
-body.large-text .ws-wd, body.large-text .ws-num { font-size: 14px; }
-body.large-text .ws-mark { font-size: 24px; min-height: 28px; }
-body.large-text .ws-day { min-height: 76px; }
+body.large-text .subview-sub { font-size: 15.5px; }
+body.large-text .wcard-head h2 { font-size: 19.5px; }
+body.large-text .wm-count { font-size: 15px; }
+body.large-text .worship-actions .btn { min-height: 50px; font-size: 15.5px; padding: 8px 12px; }
+body.large-text .wm-row { grid-template-columns: 54px repeat(7, minmax(0, 1fr)); gap: 2px; }
+body.large-text .wm-short { font-size: 12.5px; }
+body.large-text .wm-wd { font-size: 13.5px; }
+body.large-text .wm-date { font-size: 12px; }
+body.large-text .ws-mark { font-size: 20px; }
+body.large-text .ws-day, body.large-text .wm-off { min-height: 52px; }
 body.large-text .dayhub-btn { min-height: 78px; }
 body.large-text .dh-ico { width: 54px; height: 54px; font-size: 26px; }
 body.large-text .dh-text strong { font-size: 20px; }
@@ -2292,9 +2306,169 @@ body.large-text .wcfg-main strong { font-size: 18.5px; }
 body.large-text .wcfg-main > span { font-size: 15px; }
 
 @media (max-width: 359px) {
-  .ws-meta { font-size: 11.5px; }
+  .wm-row { grid-template-columns: 42px repeat(7, minmax(0, 1fr)); gap: 2px; }
+  .wm-short { font-size: 10.5px; }
+  .wm-wd { font-size: 11px; }
+  .wm-date { font-size: 10px; }
+  .wm-count { font-size: 12px; }
+  .worship-actions { gap: 5px; }
+  .worship-actions .btn { padding: 6px 9px; font-size: 12.5px; }
   .cal-card { padding: 14px 10px 10px; }
   .cal-grid, .cal-wd-row { gap: 3px; }
   .cal-num { font-size: 13.5px; }
   .dayhub-btn { gap: 9px; padding: 10px 10px; }
+}
+
+
+/* =====================================================================
+   v0.2.5 — 💬 나눔 · 커뮤니티 방
+     · 홈 ‘💬 나눔 · 커뮤니티’ 카드 · 목장 탭 ‘💬 나눔방’ 칩
+     · 공개 범위(🌏 전체 공개 · 🏡 우리 목장 · 🔒 나만 보기) · 🤍 공감 · 💬 댓글 · 🚩 신고
+   ===================================================================== */
+
+/* ---------- 홈 💬 나눔 · 커뮤니티 카드 ---------- */
+.comm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: linear-gradient(160deg, #FFFFFF 0%, #FFF8F1 55%, #F4FAFF 100%);
+  border-color: #F1D8C6;
+}
+.comm-lead { margin: 0 2px 6px; font-size: 14px; color: var(--ink-2); font-weight: 600; line-height: 1.55; }
+.comm-enter { border-color: #F1D8C6; background: #FFFDFB; }
+.comm-ico { background: #FFEBDD; }
+
+/* ---------- 💬 나눔 · 커뮤니티 화면 ---------- */
+.comm-banner { margin-top: 0; }
+.comm-safety { margin: -2px 2px 0; }
+.comm-write { min-height: var(--tap); }
+.comm-list-title { margin: 2px 2px 0; }
+
+.cpost-list { display: flex; flex-direction: column; gap: 10px; }
+.cpost { display: flex; flex-direction: column; gap: 8px; padding: 15px 15px 13px; }
+.cpost.is-sample { background: #FFFDF7; border-style: dashed; border-color: var(--gold-300); }
+.cpost.is-private { background: #FAF7FD; border-color: #E3DAF1; }
+.cpost-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.cpost-tags { display: flex; flex-wrap: wrap; gap: 5px 6px; min-width: 0; }
+.cpost-vis {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.45;
+  white-space: nowrap;
+  color: var(--sky-700);
+  background: var(--sky-100);
+}
+.cpost-vis.vis-mokjang { color: var(--sage-700); background: var(--sage-100); }
+.cpost-vis.vis-private { color: #5C4A7B; background: #EFE8F8; }
+.reported-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.45;
+  white-space: nowrap;
+  color: var(--rose-500);
+  background: var(--rose-100);
+  border: 1px solid #F2CFD1;
+}
+.cpost-title { font-size: 18px; font-weight: 800; letter-spacing: -.01em; line-height: 1.4; color: var(--ink); word-break: keep-all; overflow-wrap: anywhere; }
+.cpost-body { font-size: 15.5px; line-height: 1.65; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cpost-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.cpost-actions { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 2px; }
+
+.cpost-like, .cpost-thread-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--tap);
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #F1CFD3;
+  background: #FFF7F8;
+  color: #A94A5C;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  transition: background .15s, color .15s, transform .12s, border-color .15s;
+}
+.cpost-like:active, .cpost-thread-btn:active { transform: scale(.96); }
+.cpost-like.is-on {
+  background: linear-gradient(135deg, #EFA6B1, #D2788A);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 6px 14px rgba(210, 120, 138, .28);
+}
+.cpost-like-count { font-variant-numeric: tabular-nums; }
+.cpost-thread-btn { border-color: var(--sky-200); background: var(--sky-50); color: var(--sky-700); }
+.cpost-thread-btn[aria-expanded="true"] { background: var(--sky-100); border-color: var(--sky-400); }
+.cpost-report { color: var(--ink-3); }
+
+.cpost-thread { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.ccomment {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 13px;
+  border-radius: 14px;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.ccomment.is-sample { background: #FFFDF5; border-style: dashed; border-color: var(--gold-300); }
+.ccomment-who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; font-weight: 700; color: var(--ink-3); }
+.ccomment-name { font-weight: 800; color: var(--ink-2); }
+.ccomment-time { display: inline-flex; align-items: center; gap: 4px; }
+.ccomment-body { font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ccomment-acts { display: flex; justify-content: flex-end; }
+.ccomment-del { min-height: 40px; padding: 5px 11px; font-size: 13px; }
+.cnone {
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: var(--ivory);
+  border: 1px dashed var(--line-2);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-3);
+  text-align: center;
+  line-height: 1.5;
+}
+.ccomment-form { display: flex; gap: 8px; align-items: center; }
+.ccomment-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 8px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line-2);
+  background: var(--paper-2);
+  font-size: 16px;
+}
+.ccomment-form .btn { flex: none; padding: 8px 14px; }
+.ccomment-help { margin: -2px 2px 0; }
+.cpost-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+
+/* ---------- v0.2.5 큰 글씨 모드 ---------- */
+body.large-text .comm-lead { font-size: 16.5px; }
+body.large-text .cpost-title { font-size: 21.5px; }
+body.large-text .cpost-body { font-size: 19.5px; }
+body.large-text .cpost-meta { font-size: 15px; }
+body.large-text .cpost-vis, body.large-text .reported-chip { font-size: 14.5px; }
+body.large-text .cpost-like, body.large-text .cpost-thread-btn { font-size: 17.5px; }
+body.large-text .ccomment-body { font-size: 18.5px; }
+body.large-text .ccomment-who { font-size: 15px; }
+body.large-text .ccomment-del { font-size: 15px; min-height: 46px; }
+body.large-text .cnone { font-size: 16.5px; }
+body.large-text .ccomment-form input { font-size: 19px; }
+
+@media (max-width: 359px) {
+  .cpost { padding: 14px 12px 12px; }
+  .cpost-like, .cpost-thread-btn { padding: 8px 12px; font-size: 14.5px; }
+  .ccomment-form input { padding: 8px 11px; }
+  .ccomment-form .btn { padding: 8px 12px; }
 }

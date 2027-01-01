@@ -1,5 +1,5 @@
 -- =============================================================================
---  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.4)
+--  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.5)
 --  (멀티 교회 · 멀티 공동체 템플릿: 교회/모임마다 communities 행 하나로 완전히 분리)
 -- -----------------------------------------------------------------------------
 --  사용법
@@ -9,7 +9,7 @@
 --        2차 컬럼·표·정책이 빠진 것만 더해집니다.)
 --    3) Authentication → Sign In / Providers → Anonymous sign-ins 를 켭니다.
 --    4) Project Settings → API 의 Project URL 과 anon public key 를 복사해
---       app.js 의 APP_CONFIG.storage 에 넣고 driver 를 'supabase' 로 바꿉니다.
+--       work/mokjang-app/app.js 의 APP_CONFIG.storage 에 넣고 driver 를 'supabase' 로 바꿉니다.
 --
 --  구조
 --    communities (교회·공동체: 이름, 소그룹 부르는 이름(목장/구역/셀/소그룹), 초대코드, 공식 링크)
@@ -19,6 +19,7 @@
 --              encouragement_notes(몰래 응원 쪽지) · prayer_empathy(저도 그랬어요) · reflections(회고, 선택)
 --      └─ v0.2.4: worship_items(예배 구성) · worship_logs(⭕ 예배 출석) · church_events(우리 교회 일정표)
 --              personal_todos(✅ 나만의 할 일) · personal_notes(📝 나만의 메모장)
+--      └─ v0.2.5: community_posts(💬 나눔 글) · community_comments(댓글) · community_likes(🤍 공감) · community_reports(🚩 신고)
 --
 --  ⚠ 보안의 핵심은 아래 RLS(Row Level Security) 정책입니다.
 --     · '나만 보기(private)' 기도 제목은 본인만 읽을 수 있습니다.
@@ -31,6 +32,10 @@
 --     · 몰래 응원 쪽지(encouragement_notes)는 보낸 사람과 받은 사람만 읽습니다.
 --     · v0.2.4 의 예배 생활(worship_items·worship_logs) · 개인 할 일(personal_todos) · 개인 메모(personal_notes)는
 --       철저히 본인만 읽고 씁니다. 교회 일정표(church_events)는 같은 공동체 성도가 함께 읽고, 만든 사람·목자만 고치고 지웁니다.
+--     · v0.2.5 나눔 · 커뮤니티(community_posts)는 글마다 공개 범위를 지킵니다:
+--       private = 글쓴이 본인만 · mokjang = 같은 목장(mokjang_members) 식구만 · public = 로그인한 성도 누구나.
+--       고치기·지우기는 글쓴이 본인만, 댓글(community_comments)은 볼 수 있는 글에만 달 수 있고 지우기는 쓴 사람 본인만.
+--       신고(community_reports)는 로그인한 성도라면 누구나 기록할 수 있습니다.
 --     · 모든 글은 community_id 로 격리되어 다른 교회·공동체에서는 보이지 않습니다.
 --     · 초대코드 조회·공동체/목장 생성은 SECURITY DEFINER 함수로만 가능해서,
 --       초대코드 목록이 밖으로 새지 않습니다.
@@ -415,6 +420,62 @@ create table if not exists public.personal_notes (
   updated_at timestamptz not null default now()
 );
 
+-- ── v0.2.5 ────────────────────────────────────────────────────────────────
+-- 💬 나눔 · 커뮤니티 방 — 글 한 편마다 공개 범위를 가집니다.
+--   · public  : 로그인한 성도 누구나 읽기 (‘전체 공개’)
+--   · mokjang : 같은 목장(mokjang_members) 식구만 읽기 (‘우리 목장’)
+--   · private : 글쓴이 본인만 읽기 (‘🔒 나만 보기’)
+--   · 고치기·지우기 : 글쓴이 본인만 (아래 RLS 정책)
+--   · 계좌번호·헌금 안내 문구는 앱(looksLikeMoneyRequest)에서 막고, 이 표에는 그런 칸이 없습니다.
+create table if not exists public.community_posts (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  author_name  text not null default '' check (char_length(author_name) <= 30),
+  community_id uuid references public.communities(id) on delete set null,
+  mokjang_id   uuid references public.mokjangs(id) on delete set null,
+  visibility   text not null default 'public' check (visibility in ('public','mokjang','private')),
+  category     text not null default '자유' check (category in ('은혜 나눔','일상·안부','질문·도움','자유')),
+  title        text not null default '' check (char_length(title) <= 60),
+  body         text not null check (char_length(trim(body)) between 1 and 1000),
+  is_sample    boolean not null default false,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  constraint community_posts_mokjang_vis check (visibility <> 'mokjang' or mokjang_id is not null)
+);
+
+-- 💬 댓글 — 볼 수 있는 글에만 달 수 있고, 지우기는 쓴 사람 본인만
+create table if not exists public.community_comments (
+  id          uuid primary key default gen_random_uuid(),
+  post_id     uuid not null references public.community_posts(id) on delete cascade,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  author_name text not null default '' check (char_length(author_name) <= 30),
+  body        text not null check (char_length(trim(body)) between 1 and 300),
+  is_sample   boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+
+-- 🤍 공감 — 한 글에 사용자당 1번 (다시 누르면 취소)
+create table if not exists public.community_likes (
+  id         uuid primary key default gen_random_uuid(),
+  post_id    uuid not null references public.community_posts(id) on delete cascade,
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  is_sample  boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (post_id, user_id)
+);
+
+-- 🚩 신고 — 로그인한 성도라면 누구나 기록 (한 글에 한 사람당 한 번)
+create table if not exists public.community_reports (
+  id            uuid primary key default gen_random_uuid(),
+  post_id       uuid not null references public.community_posts(id) on delete cascade,
+  user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  reporter_name text not null default '' check (char_length(reporter_name) <= 30),
+  reason        text not null default '' check (char_length(reason) <= 200),
+  is_sample     boolean not null default false,
+  created_at    timestamptz not null default now(),
+  unique (post_id, user_id)
+);
+
 -- -----------------------------------------------------------------------------
 -- 2. 인덱스
 -- -----------------------------------------------------------------------------
@@ -450,6 +511,13 @@ create index if not exists idx_worship_logs_item_date  on public.worship_logs (i
 create index if not exists idx_church_events_comm_date on public.church_events (community_id, event_date, event_time);
 create index if not exists idx_personal_todos_user     on public.personal_todos (user_id, todo_date, todo_time);
 create index if not exists idx_personal_notes_user     on public.personal_notes (user_id, updated_at desc);
+-- v0.2.5
+create index if not exists idx_community_posts_vis     on public.community_posts (visibility, created_at desc);
+create index if not exists idx_community_posts_mokjang on public.community_posts (mokjang_id, created_at desc);
+create index if not exists idx_community_posts_user    on public.community_posts (user_id, created_at desc);
+create index if not exists idx_community_comments_post on public.community_comments (post_id, created_at);
+create index if not exists idx_community_likes_post    on public.community_likes (post_id);
+create index if not exists idx_community_reports_post  on public.community_reports (post_id);
 
 -- -----------------------------------------------------------------------------
 -- 3. 도우미 함수 (SECURITY DEFINER = RLS 를 건너뛰고 '예/아니오'만 돌려줌)
@@ -518,6 +586,23 @@ as $$
             where mm.mokjang_id = p.mokjang_id and mm.user_id = auth.uid()
           )
         )
+      )
+  );
+$$;
+
+-- 이 나눔 글을 내가 볼 수 있는가? (댓글·공감 정책에 사용)
+--   private = 글쓴이 본인만 · mokjang = 같은 목장 식구만 · public = 로그인한 성도 누구나
+create or replace function public.can_see_community_post(pid uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.community_posts p
+    where p.id = pid
+      and (
+        p.user_id = auth.uid()
+        or p.visibility = 'public'
+        or (p.visibility = 'mokjang' and p.mokjang_id is not null and public.is_mokjang_member(p.mokjang_id))
       )
   );
 $$;
@@ -802,6 +887,11 @@ alter table public.worship_logs         enable row level security;
 alter table public.church_events        enable row level security;
 alter table public.personal_todos       enable row level security;
 alter table public.personal_notes       enable row level security;
+-- v0.2.5
+alter table public.community_posts      enable row level security;
+alter table public.community_comments   enable row level security;
+alter table public.community_likes      enable row level security;
+alter table public.community_reports    enable row level security;
 
 -- -----------------------------------------------------------------------------
 -- 6. RLS 정책
@@ -1209,6 +1299,100 @@ create policy personal_notes_owner_all on public.personal_notes
   with check (user_id = auth.uid());
 
 -- -----------------------------------------------------------------------------
+-- 6-d. v0.2.5 RLS 정책 — 💬 나눔 · 커뮤니티 방
+-- -----------------------------------------------------------------------------
+
+-- ---------- community_posts : 공개 범위 그대로 읽기 · 쓰기/고치기/지우기는 글쓴이 본인만 ----------
+drop policy if exists community_posts_select_visible on public.community_posts;
+create policy community_posts_select_visible on public.community_posts
+  for select to authenticated
+  using (
+    user_id = auth.uid()
+    or visibility = 'public'
+    or (
+      visibility = 'mokjang'
+      and mokjang_id is not null
+      and public.is_mokjang_member(mokjang_id)
+    )
+  );
+
+drop policy if exists community_posts_insert_own on public.community_posts;
+create policy community_posts_insert_own on public.community_posts
+  for insert to authenticated
+  with check (
+    user_id = auth.uid()
+    and (
+      visibility in ('public','private')
+      or (visibility = 'mokjang' and mokjang_id is not null and public.is_mokjang_member(mokjang_id))
+    )
+  );
+
+drop policy if exists community_posts_update_own on public.community_posts;
+create policy community_posts_update_own on public.community_posts
+  for update to authenticated
+  using (user_id = auth.uid())
+  with check (
+    user_id = auth.uid()
+    and (
+      visibility in ('public','private')
+      or (visibility = 'mokjang' and mokjang_id is not null and public.is_mokjang_member(mokjang_id))
+    )
+  );
+
+drop policy if exists community_posts_delete_own on public.community_posts;
+create policy community_posts_delete_own on public.community_posts
+  for delete to authenticated
+  using (user_id = auth.uid());
+
+-- ---------- community_comments : 볼 수 있는 글의 댓글만 읽기 · 달기는 볼 수 있는 글에만 · 지우기는 쓴 사람 본인만 ----------
+drop policy if exists community_comments_select_visible on public.community_comments;
+create policy community_comments_select_visible on public.community_comments
+  for select to authenticated
+  using (public.can_see_community_post(post_id));
+
+drop policy if exists community_comments_insert_own on public.community_comments;
+create policy community_comments_insert_own on public.community_comments
+  for insert to authenticated
+  with check (user_id = auth.uid() and public.can_see_community_post(post_id));
+
+drop policy if exists community_comments_delete_own on public.community_comments;
+create policy community_comments_delete_own on public.community_comments
+  for delete to authenticated
+  using (user_id = auth.uid());
+
+-- ---------- community_likes : 볼 수 있는 글의 공감만 읽기 · 내 공감만 넣고 빼기 ----------
+drop policy if exists community_likes_select_visible on public.community_likes;
+create policy community_likes_select_visible on public.community_likes
+  for select to authenticated
+  using (public.can_see_community_post(post_id));
+
+drop policy if exists community_likes_insert_own on public.community_likes;
+create policy community_likes_insert_own on public.community_likes
+  for insert to authenticated
+  with check (user_id = auth.uid() and public.can_see_community_post(post_id));
+
+drop policy if exists community_likes_delete_own on public.community_likes;
+create policy community_likes_delete_own on public.community_likes
+  for delete to authenticated
+  using (user_id = auth.uid());
+
+-- ---------- community_reports : 로그인한 성도는 누구나 신고를 기록 · 내가 넣은 신고는 읽기·지우기(목자 포함) ----------
+drop policy if exists community_reports_insert_auth on public.community_reports;
+create policy community_reports_insert_auth on public.community_reports
+  for insert to authenticated
+  with check (user_id = auth.uid() and post_id is not null);
+
+drop policy if exists community_reports_select_own_or_leader on public.community_reports;
+create policy community_reports_select_own_or_leader on public.community_reports
+  for select to authenticated
+  using (user_id = auth.uid() or public.is_leader());
+
+drop policy if exists community_reports_delete_own_or_leader on public.community_reports;
+create policy community_reports_delete_own_or_leader on public.community_reports
+  for delete to authenticated
+  using (user_id = auth.uid() or public.is_leader());
+
+-- -----------------------------------------------------------------------------
 -- 7. 권한 정리 (anon 접근 차단 · 로그인한 성도만)
 -- -----------------------------------------------------------------------------
 revoke all on all tables in schema public from anon;
@@ -1234,6 +1418,8 @@ grant execute on function public.is_leader() to authenticated;
 grant execute on function public.can_see_prayer(uuid) to authenticated;
 revoke all on function public.same_community(uuid) from public, anon;
 grant execute on function public.same_community(uuid) to authenticated;
+revoke all on function public.can_see_community_post(uuid) from public, anon;
+grant execute on function public.can_see_community_post(uuid) to authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 8. (선택) Phase 2 점검용 확인 쿼리 — 주석을 풀고 실행해 보세요
@@ -1256,6 +1442,11 @@ grant execute on function public.same_community(uuid) to authenticated;
 --   select tablename, rowsecurity from pg_tables
 --   where schemaname = 'public' and tablename in
 --     ('worship_items','worship_logs','church_events','personal_todos','personal_notes')
+--   order by tablename;
+-- v0.2.5 표 확인 (RLS 켜짐 여부가 모두 true 여야 합니다):
+--   select tablename, rowsecurity from pg_tables
+--   where schemaname = 'public' and tablename in
+--     ('community_posts','community_comments','community_likes','community_reports')
 --   order by tablename;
 -- 2차 기도 응답 컬럼 확인:
 --   select column_name, data_type from information_schema.columns

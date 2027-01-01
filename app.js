@@ -25,6 +25,10 @@
      · 📅 우리 교회 일정표 (church_events) — 달력 · 이번 달/선택한 날 일정 · 일정 추가/고치기/삭제
      · ✅ 오늘 할 일 · 개인 일정 (personal_todos, 🔒 나만 보기) · 📝 나만의 메모장 (personal_notes, 🔒 나만 보기)
      · 🧰 홈 ‘나의 하루 관리’ 바로가기 · 목장 탭 ‘📅 일정표’ 칩
+   v0.2.5에서 더한 것 (하단 탭은 그대로 5개)
+     · 💬 나눔 · 커뮤니티 방 (community_posts · community_comments · community_likes · community_reports)
+       공개 범위(🌏 전체 공개 · 🏡 우리 목장 · 🔒 나만 보기) · 🤍 공감 · 💬 댓글 · 🚩 신고 · 계좌 문구 차단
+     · 홈 ‘💬 나눔 · 커뮤니티’ 카드 · 목장 탭 ‘💬 나눔방’ 칩
    ============================================================================ */
 (function () {
   'use strict';
@@ -45,7 +49,7 @@
     // 작은 모임 부르는 이름의 기본값 (설정에서 목장 / 구역 / 셀 / 소그룹 중 선택)
     defaultGroupLabel: '목장',
 
-    version: '0.2.4',
+    version: '0.2.5',
     phaseLabel: 'Phase 2',
     demoMode: true,                 // Supabase를 붙이면 false
 
@@ -79,7 +83,9 @@
     // ── Phase 2 ──
     'promise_items', 'stamp_logs', 'gratitude_notes', 'encouragement_notes', 'prayer_empathy',
     // ── v0.2.4 ──
-    'worship_items', 'worship_logs', 'church_events', 'personal_todos', 'personal_notes'
+    'worship_items', 'worship_logs', 'church_events', 'personal_todos', 'personal_notes',
+    // ── v0.2.5 ──
+    'community_posts', 'community_comments', 'community_likes', 'community_reports'
   ];
 
   // 작은 모임을 부르는 이름 선택지 (설정·웰컴 화면에서 고름)
@@ -218,6 +224,13 @@
     { key: 'today', label: '오늘' },
     { key: 'upcoming', label: '예정' },
     { key: 'done', label: '완료' }
+  ];
+  // v0.2.5: 💬 나눔 · 커뮤니티 방 — 글의 갈래(선택 태그)와 공개 범위
+  var COMMUNITY_CATS = ['은혜 나눔', '일상·안부', '질문·도움', '자유'];
+  var COMMUNITY_VIS = [
+    { key: 'public', label: '🌏 전체 공개' },
+    { key: 'mokjang', label: '🏡 우리 목장' },
+    { key: 'private', label: '🔒 나만 보기' }
   ];
 
   function worshipPreset(key) {
@@ -738,16 +751,20 @@
       }
       var hadPhase2 = !!(mem && Array.isArray(mem.promise_items));
       var hadV24 = !!(mem && Array.isArray(mem.church_events));
+      var hadV25 = !!(mem && Array.isArray(mem.community_posts));
       if (!mem || mem.version !== DB_VERSION) {
         mem = buildSeedState();
         hadPhase2 = true;
         hadV24 = true;
+        hadV25 = true;
       }
       mem = normalizeState(mem);
       // Phase 1 때 저장해 둔 기기 데이터에는 2차 예시 약속을 한 번만 채워 줍니다.
       if (!hadPhase2) seedPhase2Items(mem);
       // v0.2.3 때까지 저장해 둔 기기 데이터에는 v0.2.4 기본(예시 일정 등)을 한 번만 채워 줍니다.
       if (!hadV24) seedV24Items(mem);
+      // v0.2.4 때까지 저장해 둔 기기 데이터에는 v0.2.5 나눔 · 커뮤니티 예시 글을 한 번만 채워 줍니다.
+      if (!hadV25) seedV25Items(mem);
       persist();
     }
 
@@ -1159,6 +1176,35 @@
       if (typeof pnt.title !== 'string') pnt.title = '';
       if (typeof pnt.body !== 'string') pnt.body = '';
     }
+    // v0.2.5: 나눔 · 커뮤니티 글 · 댓글 · 공감 · 신고 기본값
+    for (var cpi = 0; cpi < s.community_posts.length; cpi++) {
+      var cpo = s.community_posts[cpi];
+      if (typeof cpo.title !== 'string') cpo.title = '';
+      if (typeof cpo.body !== 'string') cpo.body = '';
+      if (typeof cpo.author_name !== 'string') cpo.author_name = '';
+      if (cpo.visibility !== 'public' && cpo.visibility !== 'mokjang' && cpo.visibility !== 'private') cpo.visibility = 'public';
+      if (typeof cpo.category !== 'string' || !cpo.category) cpo.category = '자유';
+      if (cpo.mokjang_id === undefined) cpo.mokjang_id = null;
+      cpo.is_sample = !!cpo.is_sample;
+    }
+    for (var cci = 0; cci < s.community_comments.length; cci++) {
+      var cco = s.community_comments[cci];
+      if (typeof cco.body !== 'string') cco.body = '';
+      if (typeof cco.author_name !== 'string') cco.author_name = '';
+      if (typeof cco.post_id !== 'string') cco.post_id = '';
+      cco.is_sample = !!cco.is_sample;
+    }
+    for (var cli = 0; cli < s.community_likes.length; cli++) {
+      var clo = s.community_likes[cli];
+      if (typeof clo.post_id !== 'string') clo.post_id = '';
+      clo.is_sample = !!clo.is_sample;
+    }
+    for (var cri = 0; cri < s.community_reports.length; cri++) {
+      var cro = s.community_reports[cri];
+      if (typeof cro.post_id !== 'string') cro.post_id = '';
+      if (typeof cro.reason !== 'string') cro.reason = '';
+      cro.is_sample = !!cro.is_sample;
+    }
     return s;
   }
 
@@ -1229,6 +1275,53 @@
     if (!Array.isArray(s.personal_notes)) s.personal_notes = [];
   }
 
+  // v0.2.5: 💬 나눔 · 커뮤니티 방이 처음부터 텅 비어 보이지 않도록, 조용한 ‘예시’ 글 두 개를 넣어 둡니다.
+  //   · 글 1 : 🌏 전체 공개 — ‘예시’ 댓글 1개
+  //   · 글 2 : 🏡 우리 목장 — 목장에 참여하면 함께 보임
+  // (계좌·헌금 안내 없음 · 실제 개인 이름 없음 · 모두 is_sample: true 로 ‘예시’ 배지가 붙어요)
+  function buildSeedCommunity() {
+    var now = Date.now(), H = 3600000;
+    var demoId = APP_CONFIG.demoMokjangId;
+    return {
+      posts: [
+        {
+          id: 'cp-sample-1', user_id: 'sample-eunhye', author_name: '예시 성도', community_id: APP_CONFIG.demoCommunityId,
+          mokjang_id: null, visibility: 'public', category: '은혜 나눔', title: '새해 첫 묵상 나눔',
+          body: '새해 첫날, 시편 23편을 천천히 읽었어요. “주님은 나의 목자, 부족함이 없네요.”라는 한 절이 오늘 하루를 참 평안하게 감싸 주었습니다. 올 한 해도 이 말씀을 붙들고 걸어가고 싶어요. (예시 글 — 지우거나 고치셔도 돼요)',
+          is_sample: true, created_at: new Date(now - 5 * H).toISOString(), updated_at: new Date(now - 5 * H).toISOString()
+        },
+        {
+          id: 'cp-sample-2', user_id: 'sample-leader', author_name: '예시 식구', community_id: APP_CONFIG.demoCommunityId,
+          mokjang_id: demoId, visibility: 'mokjang', category: '일상·안부', title: '이번 주 함께 기도해요',
+          body: '이번 주 우리 목장 식구들 모두 평안하시길 바라요. 처음 오신 분이 편안히 머물 수 있도록, 서로의 형편을 위해 조용히 함께 기도해요. (예시 글 — 목장에 참여하면 함께 보여요)',
+          is_sample: true, created_at: new Date(now - 3 * H).toISOString(), updated_at: new Date(now - 3 * H).toISOString()
+        }
+      ],
+      comments: [
+        {
+          id: 'cc-sample-1', post_id: 'cp-sample-1', user_id: 'sample-leader', author_name: '예시 식구',
+          body: '따뜻한 나눔 감사해요 🤍 저도 오늘 같은 말씀을 붙들고 시작했어요.',
+          is_sample: true, created_at: new Date(now - 4 * H).toISOString()
+        }
+      ],
+      likes: [],
+      reports: []
+    };
+  }
+
+  // v0.2.4 때까지 이 기기에 저장해 둔 데이터에 v0.2.5 커뮤니티 컬렉션을 한 번만 채워 넣습니다.
+  function seedV25Items(s) {
+    if (!Array.isArray(s.community_posts)) s.community_posts = [];
+    if (!Array.isArray(s.community_comments)) s.community_comments = [];
+    if (!Array.isArray(s.community_likes)) s.community_likes = [];
+    if (!Array.isArray(s.community_reports)) s.community_reports = [];
+    if (!s.community_posts.length) {
+      var seed = buildSeedCommunity();
+      s.community_posts = seed.posts;
+      if (!s.community_comments.length) s.community_comments = seed.comments;
+    }
+  }
+
   function buildSeedState() {
     var now = Date.now();
     var MIN = 60000, H = 3600000, D = 86400000;
@@ -1236,6 +1329,7 @@
     var t = today();
     var me = uid('me');
     var demoId = APP_CONFIG.demoMokjangId;
+    var seedCommunity = buildSeedCommunity();
 
     return {
       version: DB_VERSION,
@@ -1418,7 +1512,14 @@
       church_events: buildSeedChurchEvents(me),
       // ✅ 오늘 할 일 · 📝 나만의 메모장 — 철저히 🔒 나만 보기 (예시 없이 비워 둡니다)
       personal_todos: [],
-      personal_notes: []
+      personal_notes: [],
+
+      /* ── v0.2.5 시드 ── */
+      // 💬 나눔 · 커뮤니티 방 — 조용한 ‘예시’ 글 두 개 (전체 공개 1 + 예시 댓글 1 · 우리 목장 1)
+      community_posts: seedCommunity.posts,
+      community_comments: seedCommunity.comments,
+      community_likes: seedCommunity.likes,
+      community_reports: seedCommunity.reports
     };
   }
 
@@ -1442,11 +1543,14 @@
     sheet: null,
     sheetCtx: {},
     // ── v0.2.4 ──
-    todaySub: 'main',       // main | todos | notes | calendar  (‘오늘’ 탭 안의 하위 화면)
+    todaySub: 'main',       // main | todos | notes | calendar | community  (‘오늘’ 탭 안의 하위 화면)
     todoFilter: 'today',    // today | upcoming | done
     calMonth: '',           // 'YYYY-MM' (비어 있으면 이번 달)
     calSelectedDay: '',     // 'YYYY-MM-DD'
-    noteQuery: ''           // 메모 검색어
+    noteQuery: '',          // 메모 검색어
+    // ── v0.2.5 ──
+    communityScope: 'public', // public | mokjang | mine  (나눔 · 커뮤니티 필터)
+    openThreads: {}           // 펼쳐 둔 댓글 창 (post id → true)
   };
 
   function myId() { return S.profile.id; }
@@ -1570,6 +1674,9 @@
 
     // 🧰 v0.2.4: 나의 하루 관리 — 오늘 할 일 · 메모장 · 우리 교회 일정표로 한 번에
     html += dayHubCard();
+
+    // 💬 v0.2.5: 나눔 · 커뮤니티 — 은혜와 일상을 나누고 공감하는 따뜻한 방 (전체 공개)
+    html += communityCard();
 
     // 📜 주님과의 약속 — 내가 고른 약속만 내 홈에 카드로 펼쳐집니다 (고른 약속만 담아 두는 방식)
     html += promiseSection();
@@ -2721,6 +2828,7 @@
       { key: 'feed', label: '📖 말씀·필사 나눔' },
       { key: 'links', label: '📺 라이브·모임' },
       { key: 'calendar', label: '📅 일정표' },
+      { key: 'community', label: '💬 나눔방' },
       { key: 'members', label: '👥 ' + esc(memberWord) },
       { key: 'notes', label: '💌 응원 쪽지' }
     ], ui.mokjangSub, 'mokjang-sub', 'sub');
@@ -2732,6 +2840,7 @@
       html += '<p class="subview-sub">우리 교회 전체 일정과 우리 ' + g + ' 일정을 함께 봐요. 일정이 있는 날에는 달력에 점(●)이 찍혀요.</p>';
       html += churchCalendarHtml();
     }
+    else if (ui.mokjangSub === 'community') html += communityHtml(true);
     else if (ui.mokjangSub === 'notes') html += mokjangNotes(mk);
     else html += mokjangMembers(mk);
 
@@ -2906,49 +3015,78 @@
     return out;
   }
 
+  // v0.2.5: 주간 매트릭스 왼쪽에 들어가는 짧은 이름 (한 줄에 2글자 안팠게)
+  var WORSHIP_SHORT = {
+    dawn: '새벽', wed_evening: '수요\n저녁', thu_praise: '목\n찬양', fri_mokjang: '금요\n목장',
+    fri_allnight: '철야', sun_am: '주일\n오전', sun_pm: '주일\n오후', sun_eve: '주일\n저녁'
+  };
+  function worshipShortLabel(it) {
+    if (it.is_preset && WORSHIP_SHORT[it.preset_key]) return WORSHIP_SHORT[it.preset_key];
+    return String(it.name || '예배');
+  }
+
+  // v0.2.5: ⛪ 이번 주 나의 예배 생활 — 5개의 거대한 카드 대신 **이일規 일주일 매트릭스 표 하나**로
+  //   · 머리줄: 월 · 화 · 수 · 목 · 금 · 토 · 일 (아래 작은 날짜 숫자)
+  //   · 한 줄에 예배 하나 (짧은 이름) · 예배하는 날만 누를 수 있는 칸, 나머지는 —
+  //   · 누르면 ⭕ · 다시 누르면 취소 · 오지 않은 날은 흐리게(disabled) · 못한 날은 빈칸(빨간 표시 없음)
   function worshipLifeCard() {
     var weekDates = weekDatesFromNow();
     var t = today();
     var items = activeWorshipItems();
     var total = 0, doneCount = 0;
-    var blocks = items.map(function (it) {
-      var dayDates = weekDates.filter(function (wd) { return it.days.indexOf(parseYmd(wd).getDay()) >= 0; });
-      total += dayDates.length;
+
+    var headCells = weekDates.map(function (ds) {
+      var d = parseYmd(ds);
+      var wd = d.getDay();
+      return '<span class="wm-hd' + (ds === t ? ' is-today' : '') + (wd === 0 ? ' is-sun' : '') + (wd === 6 ? ' is-sat' : '') + '" aria-hidden="true">' +
+        '<span class="wm-wd">' + WD[wd] + '</span><span class="wm-date">' + d.getDate() + '</span></span>';
+    }).join('');
+
+    var rows = items.map(function (it) {
       var stamped = 0;
-      var cells = dayDates.map(function (ds) {
+      var cells = weekDates.map(function (ds) {
         var d = parseYmd(ds);
+        var wd = d.getDay();
+        if (it.days.indexOf(wd) < 0) {
+          // 예배하는 날이 아니면 — (누를 수 없는 흐린 표시)
+          return '<span class="wm-off" aria-hidden="true">—</span>';
+        }
+        total++;
         var isToday = ds === t;
         var isFuture = ds > t;
         var on = worshipStampOn(it.id, ds);
         if (on) stamped++;
-        return '<button type="button" class="ws-day' + (on ? ' is-on' : '') + (isToday ? ' is-today' : '') + (isFuture ? ' is-future' : '') + '" data-action="worship-stamp" data-id="' + esc(it.id) + '" data-date="' + ds + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(it.name + ' ' + fmtMonthDayKo(ds) + (on ? ' ⭕ 표시됨' : ' ⭕ 표시하기')) + '"' + (isFuture ? ' disabled' : '') + '>' +
-          '<span class="ws-wd">' + WD[d.getDay()] + '</span>' +
-          '<span class="ws-num">' + d.getDate() + '</span>' +
-          '<span class="ws-mark" aria-hidden="true">' + (on ? '⭕' : '') + '</span>' +
-        '</button>';
+        return '<button type="button" class="ws-day wm-cell' + (on ? ' is-on' : '') + (isToday ? ' is-today' : '') + (isFuture ? ' is-future' : '') + '" data-action="worship-stamp" data-id="' + esc(it.id) + '" data-date="' + ds + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(it.name + ' ' + fmtMonthDayKo(ds) + (on ? ' ⭕ 표시됨 · 누르면 취소' : ' ⭕ 표시하기')) + '"' + (isFuture ? ' disabled' : '') + '>' +
+          '<span class="ws-mark" aria-hidden="true">' + (on ? '⭕' : '') + '</span></button>';
       }).join('');
       doneCount += stamped;
-      return '<div class="ws-item" data-worship-item="' + esc(it.preset_key || it.id) + '">' +
-        '<div class="ws-head"><span class="ws-name"><span aria-hidden="true">' + it.icon + '</span> ' + esc(it.name) + '</span>' +
-          '<span class="ws-meta">' + esc(weekdayText(it.days)) + (it.time ? ' · ' + esc(it.time) : '') + '</span></div>' +
-        '<div class="ws-days">' + cells + '</div>' +
+      var shortLbl = worshipShortLabel(it).split('\n').map(esc).join('<br>');
+      return '<div class="ws-item wm-row" data-worship-item="' + esc(it.preset_key || it.id) + '" role="row">' +
+        '<span class="wm-name" role="rowheader"><span class="wm-short" aria-hidden="true">' + shortLbl + '</span>' +
+          '<span class="sr-only">' + esc(it.name) + ' · ' + esc(weekdayText(it.days)) + (it.time ? ' · ' + esc(it.time) : '') + '</span></span>' +
+        cells +
       '</div>';
     }).join('');
+
     var mon = parseYmd(weekDates[0]);
     var sun = parseYmd(weekDates[6]);
     var rangeTxt = (mon.getMonth() + 1) + '월 ' + mon.getDate() + '일 ~ ' + (sun.getMonth() + 1) + '월 ' + sun.getDate() + '일';
-    var html = '<section class="card worship-card" id="worship-card">' +
-      '<div class="card-head"><h2>⛪ 이번 주 나의 예배 생활</h2><span>이번 주 ⭕ ' + doneCount + '번</span></div>' +
-      '<p class="worship-sub">' + rangeTxt + ' · 참석한 날을 콕 눌러 ⭕ 표시해 보세요. 못한 날은 그냥 비워 두셔도 괜찮아요.</p>';
+    var html = '<section class="card worship-card" id="worship-card" aria-label="이번 주 나의 예배 생활 · ' + esc(rangeTxt) + '">' +
+      '<div class="wcard-head"><h2>⛪ 이번 주 나의 예배 생활</h2></div>' +
+      '<div class="worship-actions">' +
+        '<span class="wm-count" title="' + esc(rangeTxt) + '">이번 주 ⭕ ' + doneCount + '번</span>' +
+        '<button type="button" class="btn btn-secondary btn-small ws-act" data-action="open-sheet" data-sheet="worship_item" aria-label="예배 직접 추가">＋ 추가</button>' +
+        '<button type="button" class="btn btn-ghost btn-small ws-act" data-action="open-sheet" data-sheet="worship_config" aria-label="예배 구성하기">⚙ 구성</button>' +
+      '</div>';
     if (!items.length) {
-      html += '<div class="empty promise-empty"><span class="empty-emoji" aria-hidden="true">⛪</span><strong>켜 둔 예배가 없어요</strong><span>‘예배 구성하기’에서 우리 교회 예배를 켜 보세요.</span></div>';
+      html += '<div class="empty promise-empty"><span class="empty-emoji" aria-hidden="true">⛪</span><strong>켜 둔 예배가 없어요</strong><span>‘⚙ 구성’에서 우리 교회 예배를 켜 보세요.</span></div>';
     } else {
-      html += '<div class="ws-list">' + blocks + '</div>';
+      html += '<div class="wm" role="table" aria-label="이번 주 예배 생활 주간 표">' +
+        '<div class="wm-row wm-head" role="row"><span class="wm-name wm-corner" aria-hidden="true"></span>' + headCells + '</div>' +
+        rows +
+      '</div>';
     }
-    html += '<div class="worship-actions">' +
-      '<button type="button" class="btn btn-secondary btn-small" data-action="open-sheet" data-sheet="worship_item">＋ 예배 직접 추가</button>' +
-      '<button type="button" class="btn btn-ghost btn-small" data-action="open-sheet" data-sheet="worship_config">⚙ 예배 구성하기</button>' +
-    '</div></section>';
+    html += '</section>';
     return html;
   }
 
@@ -3039,6 +3177,7 @@
     if (ui.todaySub === 'todos') return todosView();
     if (ui.todaySub === 'notes') return notesView();
     if (ui.todaySub === 'calendar') return calendarView();
+    if (ui.todaySub === 'community') return communityView();
     return viewToday();
   }
 
@@ -3334,6 +3473,226 @@
   }
 
   /* ===========================================================================
+     5-d. v0.2.5 — 💬 나눔 · 커뮤니티 방
+        · 공개 범위(🌏 전체 공개 · 🏡 우리 목장 · 🔒 나만 보기) · 🤍 공감 · 💬 댓글 · 🚩 신고
+        · 계좌번호·헌금 안내 문구는 글 제목·본문·댓글 모두에서 막습니다 (looksLikeMoneyRequest)
+     =========================================================================== */
+
+  function communityVisLabel(v) {
+    if (v === 'private') return '🔒 나만 보기';
+    if (v === 'mokjang') return '🏡 우리 ' + grpEsc();
+    return '🌏 전체 공개';
+  }
+
+  function communitySummary() {
+    var posts = S.community_posts || [];
+    var pub = posts.filter(function (p) { return p.visibility === 'public'; }).length;
+    var mine = posts.filter(function (p) { return p.user_id === myId(); }).length;
+    return '전체 공개 글 ' + pub + '개 · 내가 쓴 글 ' + mine + '개';
+  }
+
+  function communityCard() {
+    return '<section class="card comm-card" id="community-card">' +
+      '<div class="card-head"><h2>💬 나눔 · 커뮤니티</h2><span>🌏 전체 공개</span></div>' +
+      '<p class="comm-lead">은혜와 일상을 편하게 나눠요. 글마다 공개 범위를 내가 고를 수 있어요.</p>' +
+      '<button type="button" class="dayhub-btn comm-enter" data-action="today-sub" data-sub="community">' +
+        '<span class="dh-ico comm-ico" aria-hidden="true">💬</span>' +
+        '<span class="dh-text"><strong>나눔 · 커뮤니티 방</strong><span>' + esc(communitySummary()) + '</span></span>' +
+        '<span class="dh-go" aria-hidden="true">›</span>' +
+      '</button>' +
+    '</section>';
+  }
+
+  function findCommunityPost(id) {
+    var arr = S.community_posts || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+
+  function communityCommentsOf(pid) {
+    return (S.community_comments || []).filter(function (c) { return c.post_id === pid; })
+      .sort(function (a, b) { return String(a.created_at || '').localeCompare(String(b.created_at || '')); });
+  }
+
+  function communityLikesOf(pid) {
+    return (S.community_likes || []).filter(function (l) { return l.post_id === pid; });
+  }
+
+  function communityReportedByMe(pid) {
+    return (S.community_reports || []).some(function (r) { return r.post_id === pid && r.user_id === myId(); });
+  }
+
+  function communityPostsForScope(sc) {
+    var posts = (S.community_posts || []).slice();
+    if (sc === 'mine') {
+      return posts.filter(function (p) { return p.user_id === myId(); }).sort(byCreatedDesc);
+    }
+    if (sc === 'mokjang') {
+      var mk = myMokjangId();
+      if (!mk) return [];
+      return posts.filter(function (p) { return p.visibility === 'mokjang' && p.mokjang_id === mk; }).sort(byCreatedDesc);
+    }
+    return posts.filter(function (p) { return p.visibility === 'public'; }).sort(byCreatedDesc);
+  }
+
+  function communityCommentHtml(c) {
+    var mine = c.user_id === myId();
+    return '<div class="ccomment' + (c.is_sample ? ' is-sample' : '') + '" data-comment-id="' + esc(c.id) + '">' +
+      '<div class="ccomment-who">' +
+        '<span class="ccomment-name">' + esc((c.author_name || '').trim() || (mine ? '나' : '익명의 성도')) + '</span>' +
+        '<span class="ccomment-time">' + esc(relTime(c.created_at)) + (c.is_sample ? ' <span class="sample-chip">예시</span>' : '') + '</span>' +
+      '</div>' +
+      '<div class="ccomment-body">' + esc(c.body) + '</div>' +
+      (mine ? '<div class="ccomment-acts"><button type="button" class="mini-btn is-danger ccomment-del" data-action="del" data-collection="community_comments" data-id="' + esc(c.id) + '">내 댓글 삭제</button></div>' : '') +
+    '</div>';
+  }
+
+  function communityPostCard(p) {
+    var mine = p.user_id === myId();
+    var canManage = (mine || p.is_sample);
+    var priv = p.visibility === 'private';
+    var comments = communityCommentsOf(p.id);
+    var likes = communityLikesOf(p.id);
+    var liked = likes.some(function (l) { return l.user_id === myId(); });
+    var open = !!ui.openThreads[p.id];
+    var reported = communityReportedByMe(p.id);
+    var author = priv ? '나' : ((p.author_name || '').trim() || '익명의 성도');
+
+    var tags = '<span class="cpost-vis vis-' + esc(p.visibility) + '">' + communityVisLabel(p.visibility) + '</span>' +
+      (p.category ? '<span class="chip-soft">' + esc(p.category) + '</span>' : '') +
+      (p.is_sample ? '<span class="sample-chip">예시</span>' : '') +
+      (mine && !priv ? '<span class="mine-chip">내 글</span>' : '') +
+      (reported ? '<span class="reported-chip">🚩 신고됨</span>' : '');
+
+    var html = '<article class="card cpost' + (p.is_sample ? ' is-sample' : '') + (priv ? ' is-private' : '') + '" data-post-id="' + esc(p.id) + '">' +
+      '<header class="cpost-head"><div class="cpost-tags">' + tags + '</div></header>' +
+      (p.title ? '<h3 class="cpost-title">' + esc(p.title) + '</h3>' : '') +
+      '<p class="cpost-body">' + esc(p.body) + '</p>' +
+      '<div class="cpost-meta"><span>' + esc(author) + '</span><span>' + esc(relTime(p.created_at)) + '</span></div>';
+
+    if (priv) {
+      html += '<div class="private-note"><span aria-hidden="true">🔒</span><span>나만 보기 — 나만 볼 수 있고, 다른 사람에게는 보이지 않아요.</span></div>';
+    } else {
+      html += '<div class="cpost-actions">' +
+        '<button type="button" class="cpost-like' + (liked ? ' is-on' : '') + '" data-action="cpost-like" data-id="' + esc(p.id) + '" aria-pressed="' + (liked ? 'true' : 'false') + '">🤍 공감 <span class="cpost-like-count">' + likes.length + '</span></button>' +
+        '<button type="button" class="cpost-thread-btn" data-action="cpost-thread" data-id="' + esc(p.id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">💬 댓글 ' + comments.length + '</button>' +
+        (!mine && !reported ? '<button type="button" class="mini-btn cpost-report" data-action="cpost-report" data-id="' + esc(p.id) + '">🚩 신고</button>' : '') +
+      '</div>';
+      if (open) {
+        var threadList = comments.length ? comments.map(communityCommentHtml).join('')
+          : '<p class="cnone">아직 댓글이 없어요. 첫 댓글을 남겨 보세요.</p>';
+        html += '<div class="cpost-thread" data-thread="' + esc(p.id) + '">' + threadList +
+          '<form class="ccomment-form" data-form="community_comment" data-id="' + esc(p.id) + '">' +
+            '<input type="text" name="body" maxlength="300" placeholder="따뜻한 댓글을 남겨 주세요" autocomplete="off" aria-label="댓글">' +
+            '<button type="submit" class="btn btn-primary btn-small">등록</button>' +
+          '</form>' +
+          '<p class="form-help ccomment-help">🛡️ 계좌번호·헌금 안내 문구는 댓글에도 적을 수 없어요.</p>' +
+        '</div>';
+      }
+    }
+
+    if (canManage) {
+      html += '<div class="cpost-acts">' +
+        '<button type="button" class="mini-btn" data-action="cpost-edit" data-id="' + esc(p.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="community_posts" data-id="' + esc(p.id) + '">삭제</button>' +
+      '</div>';
+    }
+    return html + '</article>';
+  }
+
+  function communityHtml(embedded) {
+    var g = grpEsc();
+    var sc = ui.communityScope;
+    if (sc !== 'public' && sc !== 'mokjang' && sc !== 'mine') sc = 'public';
+    var mk = myMokjang();
+
+    var html = '';
+    if (!embedded) html += subviewHead('💬 나눔 · 커뮤니티');
+    html += '<div class="banner-demo comm-banner" id="comm-banner"><span aria-hidden="true">🧪</span><span>지금은 이 기기에서 먼저 체험하는 화면이에요. 실제 성도님들끼리 실시간 글·댓글 공유는 무료 DB(Supabase) 연결 후 켜집니다.</span></div>';
+    html += '<p class="form-help comm-safety">🛡️ 계좌번호·헌금(후원) 안내 문구는 글과 댓글에 적을 수 없어요. 서로를 세워 주는 말만 편안히 나눠 주세요.</p>';
+    html += chipRow([
+      { key: 'public', label: '🌏 전체 공개' },
+      { key: 'mokjang', label: '🏡 우리 ' + g },
+      { key: 'mine', label: '📝 내 글' }
+    ], sc, 'community-scope', 'f');
+    html += '<button type="button" class="btn btn-primary btn-block comm-write" data-action="open-sheet" data-sheet="community_post">＋ 글 쓰기</button>';
+
+    if (sc === 'mokjang' && !mk) {
+      html += emptyBox('🏡', '아직 ' + grp() + '에 참여하지 않았어요', grp() + '에 참여하면 우리 ' + grp() + ' 식구들과 함께 보는 나눔 글이 보여요.');
+      html += '<button type="button" class="btn btn-secondary btn-block" data-action="open-sheet" data-sheet="join">초대코드로 참여하기 (데모: ' + esc(APP_CONFIG.demoInviteCode) + ')</button>';
+      return html;
+    }
+
+    var list = communityPostsForScope(sc);
+    var title = sc === 'mine' ? '📝 내가 쓴 글' : (sc === 'mokjang' ? '🏡 우리 ' + g + ' 나눔' : '🌏 전체 공개 나눔');
+    html += '<h3 class="list-title comm-list-title">' + title + ' <small>' + list.length + '개</small></h3>';
+    if (!list.length) {
+      if (sc === 'mine') html += emptyBox('📝', '아직 쓴 글이 없어요', '‘＋ 글 쓰기’로 첫 나눔을 남겨 보세요. 🔒 나만 보기로 적어 두어도 돼요.');
+      else if (sc === 'mokjang') html += emptyBox('🏡', '아직 우리 ' + g + ' 나눔이 없어요', '우리 ' + g + ' 식구들과 나눌 첫 글을 올려 보세요.');
+      else html += emptyBox('💬', '아직 전체 공개 글이 없어요', '‘＋ 글 쓰기’로 은혜와 일상을 나눠 보세요.');
+    } else {
+      html += '<div class="cpost-list">' + list.map(communityPostCard).join('') + '</div>';
+    }
+    return html;
+  }
+
+  function communityView() {
+    return communityHtml(false);
+  }
+
+  async function toggleCommunityLike(pid) {
+    var p = findCommunityPost(pid);
+    if (!p) return;
+    var mine = (S.community_likes || []).filter(function (l) { return l.post_id === pid && l.user_id === myId(); });
+    if (mine.length) {
+      for (var i = 0; i < mine.length; i++) await dbRemove('community_likes', mine[i].id);
+      render();
+      toast('🤍 공감을 취소했어요.');
+      return;
+    }
+    await dbAdd('community_likes', {
+      id: uid('cl'), post_id: pid, user_id: myId(), is_sample: false, created_at: new Date().toISOString()
+    });
+    render();
+    toast('🤍 마음이 닿았어요. 공감을 보냈어요.');
+  }
+
+  // 💬 댓글 등록 — 계좌번호·헌금 안내 문구가 들어 있으면 저장하지 않고 알려 줌
+  async function submitCommunityComment(form) {
+    var pid = form.getAttribute('data-id');
+    var input = form.querySelector('input[name="body"]');
+    var body = input ? String(input.value || '').trim() : '';
+    if (!body) { if (input) input.focus(); return; }
+    if (looksLikeMoneyRequest(body)) {
+      toast('🛡️ 계좌번호·헌금 안내 문구는 댓글에 적을 수 없어요.');
+      if (input) input.focus();
+      return;
+    }
+    await dbAdd('community_comments', {
+      id: uid('cc'), post_id: pid, user_id: myId(), author_name: myName(), body: body.slice(0, 300),
+      is_sample: false, created_at: new Date().toISOString()
+    });
+    ui.openThreads[pid] = true;
+    render();
+    toast('💬 댓글을 남겼어요.');
+  }
+
+  // 🚩 신고 — 다른 사람의 공개·목장 글에만. 이 기기에 ‘신고됨’ 표시를 남기고 기록을 저장합니다.
+  async function reportCommunityPost(pid) {
+    var p = findCommunityPost(pid);
+    if (!p) return;
+    if (p.user_id === myId()) { toast('내 글은 신고하지 않아도 돼요.'); return; }
+    if (communityReportedByMe(pid)) { toast('이미 신고한 글이에요. 운영자가 확인할 수 있도록 기록해 두었어요.'); return; }
+    if (!window.confirm('이 글을 신고할까요? 계좌·헌금 요구나 불편한 글이면 운영자가 확인할 수 있도록 조용히 기록을 남겨요.')) return;
+    await dbAdd('community_reports', {
+      id: uid('cr'), post_id: pid, user_id: myId(), reporter_name: myName(), reason: '불편한 글 신고',
+      is_sample: false, created_at: new Date().toISOString()
+    });
+    render();
+    toast('🚩 신고를 접수했어요. 이 글에 ‘신고됨’ 표시를 남겼어요.');
+  }
+
+  /* ===========================================================================
      6. 바텀 시트(입력 폼)
      =========================================================================== */
 
@@ -3358,6 +3717,8 @@
     if (type === 'church_event') return (ui.sheetCtx && ui.sheetCtx.id) ? '📅 일정 고치기' : '📅 일정 추가';
     if (type === 'personal_todo') return (ui.sheetCtx && ui.sheetCtx.id) ? '✅ 할 일 고치기' : '✅ 할 일 추가';
     if (type === 'personal_note') return (ui.sheetCtx && ui.sheetCtx.id) ? '📝 메모 고치기' : '📝 새 메모';
+    // ── v0.2.5 ──
+    if (type === 'community_post') return (ui.sheetCtx && ui.sheetCtx.id) ? '💬 글 고치기' : '💬 글 쓰기';
     if (type === 'community') {
       if (ui.sheetCtx && ui.sheetCtx.mode === 'join') return '⛪ 공동체 초대코드로 참여';
       return (ui.sheetCtx && ui.sheetCtx.welcome) ? '🙌 반가워요! 우리 교회 · 공동체를 알려 주세요' : '⛪ 우리 교회 · 공동체 설정';
@@ -3383,6 +3744,8 @@
     if (type === 'church_event') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '일정 추가';
     if (type === 'personal_todo') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '할 일 추가';
     if (type === 'personal_note') return '메모 저장';
+    // ── v0.2.5 ──
+    if (type === 'community_post') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '올리기';
     if (type === 'community') {
       if (ui.sheetCtx && ui.sheetCtx.mode === 'join') return '참여하기';
       return (ui.sheetCtx && ui.sheetCtx.welcome) ? '시작하기' : '저장';
@@ -3696,6 +4059,34 @@
       '<p class="form-help">🔒 이 메모는 <b>나만 보기</b> — 나만 볼 수 있고 이 기기에만 저장돼요.</p>';
   }
 
+  // 💬 v0.2.5: 글 쓰기 / 글 고치기 — 공개 범위 · 갈래(태그) · 제목(선택) · 나눌 글(필수)
+  function communityPostFields(ctx) {
+    var p = ctx.id ? findCommunityPost(ctx.id) : null;
+    var mk = myMokjang();
+    var g = grpEsc();
+    var defVis = p ? p.visibility : 'public';
+    if (defVis !== 'public' && defVis !== 'mokjang' && defVis !== 'private') defVis = 'public';
+    if (defVis === 'mokjang' && !mk) defVis = 'public';
+    var defCat = (p && COMMUNITY_CATS.indexOf(p.category) >= 0) ? p.category : COMMUNITY_CATS[0];
+    return '' +
+      '<div class="form-row"><label class="form-label" for="f-cp-vis">누가 볼 수 있나요?</label>' +
+        '<select class="form-select" id="f-cp-vis" name="visibility">' +
+          '<option value="public"' + (defVis === 'public' ? ' selected' : '') + '>🌏 전체 공개 (누구나 볼 수 있어요)</option>' +
+          '<option value="mokjang"' + (defVis === 'mokjang' ? ' selected' : '') + (mk ? '' : ' disabled') + '>🏡 우리 ' + g + (mk ? ' (우리 ' + g + ' 식구만)' : ' (' + g + ' 참여 후)') + '</option>' +
+          '<option value="private"' + (defVis === 'private' ? ' selected' : '') + '>🔒 나만 보기 (나만 볼 수 있어요)</option>' +
+        '</select>' +
+        '<p class="form-help">' + (mk
+          ? '‘전체 공개’는 공동체 누구나, ‘우리 ' + g + '’은 같은 ' + g + ' 식구끼리만, ‘나만 보기’는 나만 볼 수 있어요.'
+          : '지금은 ' + g + '에 참여하기 전이라 ‘우리 ' + g + '’은 고를 수 없어요. ' + g + '에 참여하면 함께 보는 글이 켜져요.') + '</p></div>' +
+      '<div class="form-row"><span class="form-label">어떤 나눔인가요? <span class="opt">(선택)</span></span>' +
+        radioChips('category', COMMUNITY_CATS, defCat) + '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-cp-title">제목 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-cp-title" type="text" name="title" maxlength="60" placeholder="예) 오늘 말씀에서 받은 은혜" value="' + esc(p ? p.title : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-cp-body">나눌 글 (필수)</label>' +
+        '<textarea class="form-textarea" id="f-cp-body" name="body" maxlength="1000" placeholder="은혜 받은 말씀, 오늘의 일상과 안부를 편안히 나눠 주세요.">' + esc(p ? p.body : '') + '</textarea></div>' +
+      '<p class="form-help">🛡️ 계좌번호·헌금(후원) 안내 문구는 글에 적을 수 없어요. 서로를 세워 주는 말만 나눠 주세요.</p>';
+  }
+
   function sheetFields(type, ctx) {
     // ── Phase 2 시트 ──
     if (type === 'promise') return promiseFields(ctx || {});
@@ -3726,6 +4117,8 @@
     if (type === 'church_event') return churchEventFields(ctx || {});
     if (type === 'personal_todo') return personalTodoFields(ctx || {});
     if (type === 'personal_note') return personalNoteFields(ctx || {});
+    // ── v0.2.5 시트 ──
+    if (type === 'community_post') return communityPostFields(ctx || {});
 
     if (type === 'bible') {
       ref3Touched['f'] = false;
@@ -4396,6 +4789,50 @@
       return;
     }
 
+    // ── v0.2.5: 💬 나눔 · 커뮤니티 글 쓰기 / 고치기 ──
+    if (type === 'community_post') {
+      var cpTitle = val('title').slice(0, 60);
+      var cpBody = val('body');
+      if (!cpBody) throw new Error('나눌 글을 적어 주세요. 예) 오늘 말씀에서 받은 은혜');
+      if (cpBody.length > 1000) cpBody = cpBody.slice(0, 1000);
+      var cpCat = val('category');
+      if (COMMUNITY_CATS.indexOf(cpCat) < 0) cpCat = COMMUNITY_CATS[0];
+      var cpVis = val('visibility');
+      if (cpVis !== 'public' && cpVis !== 'mokjang' && cpVis !== 'private') cpVis = 'public';
+      var cpMk = myMokjang();
+      if (cpVis === 'mokjang' && !cpMk) {
+        throw new Error('우리 ' + grp() + '에 참여한 뒤에 ‘우리 ' + grp() + '’ 범위로 올릴 수 있어요.');
+      }
+      if (looksLikeMoneyRequest([cpTitle, cpBody].join(' '))) {
+        throw new Error('계좌번호·헌금 안내 문구는 나눔 글에 적을 수 없어요. 은혜와 일상만 편안히 나눠 주세요.');
+      }
+      var cpNow = new Date().toISOString();
+      var cpCtx = ui.sheetCtx || {};
+      if (cpCtx.id) {
+        var cpRow = findCommunityPost(cpCtx.id);
+        if (!cpRow) throw new Error('글을 찾지 못했어요.');
+        if (!(cpRow.user_id === myId() || cpRow.is_sample)) throw new Error('내가 올린 글만 고칠 수 있어요.');
+        await dbUpdate('community_posts', cpRow.id, {
+          title: cpTitle, body: cpBody, category: cpCat, visibility: cpVis,
+          mokjang_id: cpVis === 'mokjang' ? (cpMk ? cpMk.id : cpRow.mokjang_id) : null, updated_at: cpNow
+        });
+        ui.communityScope = cpVis === 'private' ? 'mine' : cpVis;
+        closeSheet(); render();
+        toast('💬 글을 고쳤어요.');
+        return;
+      }
+      await dbAdd('community_posts', {
+        id: uid('cp'), user_id: myId(), author_name: cpVis === 'private' ? '' : myName(),
+        community_id: (S.profile.community_id || null), mokjang_id: cpVis === 'mokjang' ? cpMk.id : null,
+        visibility: cpVis, category: cpCat, title: cpTitle, body: cpBody,
+        is_sample: false, created_at: cpNow, updated_at: cpNow
+      });
+      ui.communityScope = cpVis === 'private' ? 'mine' : cpVis;
+      closeSheet(); render();
+      toast(cpVis === 'private' ? '🔒 나만 보기 글로 저장했어요.' : (cpVis === 'mokjang' ? '🏡 우리 ' + grp() + '에 글을 올렸어요.' : '🌏 전체 공개로 글을 올렸어요.'));
+      return;
+    }
+
     throw new Error('알 수 없는 입력이에요.');
   }
 
@@ -4503,13 +4940,16 @@
       bible_logs: '이 말씀 읽기 기록', transcription_logs: '이 필사 기록', prayer_requests: '이 기도 제목',
       study_links: '이 링크', mission_updates: '이 선교 소식', worship_links: '이 찬양 링크',
       promise_items: '이 주님과의 약속', gratitude_notes: '이 감사 한 줄', encouragement_notes: '이 응원 쪽지', stamp_logs: '이 도장',
-      worship_items: '이 예배', church_events: '이 일정', personal_todos: '이 할 일', personal_notes: '이 메모'
+      worship_items: '이 예배', church_events: '이 일정', personal_todos: '이 할 일', personal_notes: '이 메모',
+      community_posts: '이 나눔 글', community_comments: '이 댓글', community_likes: '이 공감', community_reports: '이 신고'
     };
     var calm = {
       worship_items: '이 예배를 지울까요? 이 예배에 찍은 ⭕ 표시도 함께 지워져요.',
       church_events: '이 일정을 지울까요?',
       personal_todos: '이 할 일을 지울까요?',
-      personal_notes: '이 메모를 지울까요? 지운 메모는 되돌릴 수 없어요.'
+      personal_notes: '이 메모를 지울까요? 지운 메모는 되돌릴 수 없어요.',
+      community_posts: '이 글을 지울까요? 달린 댓글과 공감도 함께 지워져요.',
+      community_comments: '이 댓글을 지울까요? 지운 댓글은 되돌릴 수 없어요.'
     };
     var label = labels[collection] || '이 항목';
     if (!window.confirm(calm[collection] || (label + '을(를) 삭제할까요?'))) return;
@@ -4536,6 +4976,14 @@
     if (collection === 'worship_items') {
       var wls = (S.worship_logs || []).filter(function (l) { return l.item_id === id; });
       for (i = 0; i < wls.length; i++) await dbRemove('worship_logs', wls[i].id);
+    }
+    if (collection === 'community_posts') {
+      var ccs = (S.community_comments || []).filter(function (c) { return c.post_id === id; });
+      for (i = 0; i < ccs.length; i++) await dbRemove('community_comments', ccs[i].id);
+      var cls = (S.community_likes || []).filter(function (l) { return l.post_id === id; });
+      for (i = 0; i < cls.length; i++) await dbRemove('community_likes', cls[i].id);
+      var crs = (S.community_reports || []).filter(function (r) { return r.post_id === id; });
+      for (i = 0; i < crs.length; i++) await dbRemove('community_reports', crs[i].id);
     }
     render();
     if (ui.sheet === 'worship_config') renderSheet();
@@ -4889,6 +5337,19 @@
       if (action === 'todo-toggle') { run(function () { return toggleTodo(el.getAttribute('data-id')); }); return; }
       if (action === 'todo-edit') { openSheet('personal_todo', { id: el.getAttribute('data-id') }); return; }
       if (action === 'note-edit') { openSheet('personal_note', { id: el.getAttribute('data-id') }); return; }
+      // ── v0.2.5 동작 ──
+      if (action === 'community-scope') { ui.communityScope = el.getAttribute('data-f') || 'public'; render(); return; }
+      if (action === 'cpost-like') { run(function () { return toggleCommunityLike(el.getAttribute('data-id')); }); return; }
+      if (action === 'cpost-thread') {
+        var thId = el.getAttribute('data-id');
+        ui.openThreads[thId] = !ui.openThreads[thId];
+        render();
+        var thInp = document.querySelector('.ccomment-form[data-id="' + thId + '"] input');
+        if (thInp) { try { thInp.focus({ preventScroll: true }); } catch (eFocus) { /* 초점 이동은 선택사항 */ } }
+        return;
+      }
+      if (action === 'cpost-edit') { openSheet('community_post', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'cpost-report') { run(function () { return reportCommunityPost(el.getAttribute('data-id')); }); return; }
       if (action === 'answer-cancel') { run(function () { return cancelAnswer(el.getAttribute('data-id')); }); return; }
       if (action === 'together-toggle') { toggleTogether(); return; }
       if (action === 'encourage') { run(function () { return sendEncouragement(el.getAttribute('data-to-user'), el.getAttribute('data-to-name'), el.getAttribute('data-mokjang')); }); return; }
@@ -4915,6 +5376,10 @@
       }
       if (type === 'daily-word') {
         submitDailyWord(form);
+        return;
+      }
+      if (type === 'community_comment') {
+        run(function () { return submitCommunityComment(form); });
         return;
       }
       clearSheetError();
