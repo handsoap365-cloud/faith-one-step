@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="믿음 한 걸음">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9CC9EE"/>
+      <stop offset="0.55" stop-color="#5E9FD8"/>
+      <stop offset="1" stop-color="#4A8AC6"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.78" cy="0.18" r="0.6">
+      <stop offset="0" stop-color="#FFE9B8" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#FFE9B8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="leafGold" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#E8B75A"/>
+      <stop offset="1" stop-color="#F6D68F"/>
+    </linearGradient>
+    <linearGradient id="leafSage" x1="1" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#6FA37D"/>
+      <stop offset="1" stop-color="#9CCBAA"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 배경 (둥근 사각형) -->
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="url(#bg)"/>
+  <rect x="0" y="0" width="512" height="512" rx="116" fill="url(#glow)"/>
+
+  <!-- 가운데 아이보리 원 -->
+  <circle cx="256" cy="256" r="172" fill="#FFFDF7"/>
+  <circle cx="256" cy="256" r="172" fill="none" stroke="#F1DFB4" stroke-width="6"/>
+
+  <!-- 해 -->
+  <circle cx="256" cy="178" r="20" fill="#F2C35E"/>
+
+  <!-- 싹: 줄기 -->
+  <path d="M256 352 L256 232" fill="none" stroke="#D9A441" stroke-width="20" stroke-linecap="round"/>
+
+  <!-- 오른쪽 잎 -->
+  <path d="M256 268 C256 214 296 182 350 182 C350 234 314 268 256 268 Z" fill="url(#leafGold)"/>
+  <!-- 왼쪽 잎 -->
+  <path d="M256 304 C256 262 226 238 182 238 C182 280 208 304 256 304 Z" fill="url(#leafSage)"/>
+
+  <!-- 흙받이(밑단) -->
+  <path d="M206 356 Q256 384 306 356" fill="none" stroke="#8FB4D6" stroke-width="16" stroke-linecap="round"/>
+</svg>

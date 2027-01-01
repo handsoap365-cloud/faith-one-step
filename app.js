@@ -1,0 +1,3647 @@
+/* =============================================================================
+   믿음 한 걸음  —  app.js   (Phase 2 · 무료 PWA)
+   -----------------------------------------------------------------------------
+   구성
+     1. APP_CONFIG        앱 이름·교회명·데모 코드·저장소 연결 (여기만 바꾸면 됩니다)
+     2. 상수/유틸          성경 66권 목록 + 대한성서공회 공식 링크 코드, 오늘의 한마디, 날짜·글자 도우미
+     3. StorageAdapter    저장소 어댑터 계층
+                          - createLocalAdapter()    : 지금 바로 체험 (localStorage)
+                          - createSupabaseAdapter() : 무료 Supabase 연결용
+                          UI 코드는 Storage.loadAll / add / update / remove / saveProfile 만 씁니다.
+                          그래서 APP_CONFIG.storage.driver 를 'supabase' 로 바꾸면
+                          화면 코드는 그대로 두고 저장소만 갈아끼워집니다.
+     4. 시드 데이터        처음 화면이 비어 보이지 않도록 넣은 '예시' 글들
+     5. 화면 렌더          오늘(주님과의 약속·오늘 한 줄·나의 믿음 앨범) / 말씀·필사 / 기도 / 공동체(목장·구역·셀·소그룹) / 선교·찬양
+     6. 바텀 시트          입력 폼(모달) + 앨범 카드 패널
+     7. 이벤트·타이머·시작
+   Phase 2에서 더한 것
+     · 주님과의 약속 (promise_items) + ⭕ 참 잘했어요 도장판 (stamp_logs)
+     · ✨ 기도 응답 · 기도 응답 보관함 (prayer_requests.is_answered / answered_at / answered_note)
+     · 저도 그랬어요 · 같이 기도해요 (prayer_empathy) · 지금 함께 기도 중 · 몰래 응원 쪽지 (encouragement_notes)
+     · 오늘 한 줄 감사 (gratitude_notes) · 월말 나의 믿음 앨범 카드(이미지 저장)
+     · 어르신 큰 글씨 모드 · 대한성서공회 ‘개역개정 ↗’ 공식 링크(본문 미수록)
+   ============================================================================ */
+(function () {
+  'use strict';
+
+  /* ===========================================================================
+     1. 설정 (APP_CONFIG)
+     =========================================================================== */
+
+  var APP_CONFIG = {
+    // ── 앱 이름 바꾸기: 이 세 줄만 고치면 앱 전체(제목·헤더)에 반영됩니다.
+    //    (휴대폰 바탕화면 아이콘 이름은 manifest.json 의 name·short_name 도 같이 고쳐 주세요)
+    appName: '믿음 한 걸음',
+    appShortName: '믿음 한 걸음',
+    appTagline: '매일 믿음의 걸음걸이',
+
+    // 공동체 이름을 아직 정하지 않았을 때 헤더에 보이는 중립 문구 (특정 교회 이름을 고정하지 않습니다)
+    brandSubtitle: '우리 교회 · 공동체 신앙 나눔',
+    // 작은 모임 부르는 이름의 기본값 (설정에서 목장 / 구역 / 셀 / 소그룹 중 선택)
+    defaultGroupLabel: '목장',
+
+    version: '0.2.0',
+    phaseLabel: 'Phase 2',
+    demoMode: true,                 // Supabase를 붙이면 false
+
+    // 데모(로컬) 모드에서만 쓰는 예시 공동체·예시 방 코드
+    demoInviteCode: 'DEMO-1',
+    demoCommunityId: 'cm-demo',
+    demoMokjangId: 'mj-demo-1',
+
+    // ── Phase 2: 무료 Supabase 연결 ──────────────────────────────────────────
+    //   1) supabase.com 무료 프로젝트를 만들고
+    //   2) supabase/schema.sql 을 SQL Editor에 붙여 실행한 뒤
+    //   3) 아래 driver를 'supabase', url·anonKey를 채우면 실시간 공유가 켜집니다.
+    storage: {
+      driver: 'local',              // 'local' | 'supabase'
+      supabaseUrl: '',              // 예: 'https://abcdefg.supabase.co'
+      supabaseAnonKey: ''           // Supabase → Project Settings → API → anon public
+    }
+  };
+
+  var DB_VERSION = 1;
+  var LS_KEY = 'mokjang_app_v1';            // 로컬 저장소(앱 데이터) 키
+  var LS_PREFS_KEY = 'mokjang_app_prefs_v1'; // 기기 환경설정
+  var LS_TIMER_KEY = 'mokjang_app_timer_v1'; // 기도 타이머 임시 상태
+  var TAB_KEY = 'mokjang_app_tab_v1';
+
+  // Supabase 테이블 이름 = 이 앱의 컬렉션 이름 (schema.sql과 1:1)
+  var COLLECTIONS = [
+    'communities', 'mokjangs', 'mokjang_members', 'bible_logs', 'transcription_logs',
+    'prayer_sessions', 'prayer_requests', 'prayer_amens', 'prayer_replies',
+    'mission_updates', 'mission_prayers', 'worship_links', 'study_links',
+    // ── Phase 2 ──
+    'promise_items', 'stamp_logs', 'gratitude_notes', 'encouragement_notes', 'prayer_empathy'
+  ];
+
+  // 작은 모임을 부르는 이름 선택지 (설정·웰컴 화면에서 고름)
+  var GROUP_LABELS = ['목장', '구역', '셀', '소그룹'];
+
+  /* ===========================================================================
+     2. 상수 · 유틸
+     =========================================================================== */
+
+  var WD = ['일', '월', '화', '수', '목', '금', '토'];
+
+  // 성경 66권 '이름'만 (본문은 절대 넣지 않습니다 — 저작권 안전)
+  var BIBLE_BOOKS = {
+    old: ['창세기', '출애굽기', '레위기', '민수기', '신명기', '여호수아', '사사기', '룻기',
+      '사무엘상', '사무엘하', '열왕기상', '열왕기하', '역대상', '역대하', '에스라', '느헤미야',
+      '에스더', '욥기', '시편', '잠언', '전도서', '아가', '이사야', '예레미야',
+      '예레미야애가', '에스겔', '다니엘', '호세아', '요엘', '아모스', '오바댜', '요나',
+      '미가', '나훔', '하박국', '스바냐', '학개', '스가랴', '말라기'],
+    new: ['마태복음', '마가복음', '누가복음', '요한복음', '사도행전', '로마서', '고린도전서', '고린도후서',
+      '갈라디아서', '에베소서', '빌립보서', '골로새서', '데살로니가전서', '데살로니가후서',
+      '디모데전서', '디모데후서', '디도서', '빌레몬서', '히브리서', '야고보서',
+      '베드로전서', '베드로후서', '요한일서', '요한이서', '요한삼서', '유다서', '요한계시록']
+  };
+
+  // 오늘의 한마디 — 성경 구절 인용이 아닌, 이 앱을 위해 새로 쓴 짧은 격려 문장입니다.
+  var ENCOURAGEMENTS = [
+    '오늘도 주님의 평안이 마음 가운데 가득하시길 바랍니다.',
+    '작은 한 걸음도 주님 앞에서는 소중한 길이에요. 오늘도 천천히 함께 걸어요.',
+    '기도는 쉼입니다. 잠시 멈춰 숨을 고르고, 주님을 바라보세요.',
+    '말씀 한 절을 마음에 담아 두면 하루가 달라집니다.',
+    '흔들려도 괜찮아요. 손을 잡아 주시는 주님이 계십니다.',
+    '오늘 하루, 감사할 한 가지를 떠올려 보세요.',
+    '함께 기도하는 사람들이 있습니다. 우리 {grpEun} 오늘도 서로를 기억해요.',
+    '필사는 마음의 속도를 늦추는 일이에요. 오늘은 한 줄이면 충분합니다.',
+    '지치면 쉬어 가세요. 주님은 기다려 주십니다.',
+    '새해의 첫걸음을 주님과 함께 시작해요. 오늘의 한 장이 한 해를 바꿉니다.',
+    '이름을 불러 주시는 주님이 오늘도 당신 곁에 계십니다.',
+    '감사는 작은 것에서 시작됩니다. 오늘의 작은 은혜를 세어 보세요.',
+    '말씀이 마음의 등불이 되어 오늘의 길을 비춰 줍니다.',
+    '서로를 위해 드리는 짧은 기도가 누군가의 하루를 붙들어 줍니다.'
+  ];
+
+  // 기도 제목 공개 범위 (문구는 community/group label 에 따라 동적으로 만들어집니다)
+  function scopeChip(v) {
+    if (v === 'private') return '🔒 나만 보기';
+    if (v === 'mokjang') return '🏡 우리 ' + grp();
+    return '🌏 함께 기도';
+  }
+
+  var WORSHIP_CATS = ['찬양', '힐링보이스', '설교'];
+
+  // 대한성서공회(bskorea.or.kr) ‘개역개정’ 공식 페이지로 연결하는 책별 3글자 코드 (66권)
+  //  → 앱은 성경 본문을 한 줄도 저장하지 않고, 공식 페이지로만 연결합니다.
+  var BIBLE_CODES = {
+    '창세기': 'gen', '출애굽기': 'exo', '레위기': 'lev', '민수기': 'num', '신명기': 'deu',
+    '여호수아': 'jos', '사사기': 'jdg', '룻기': 'rut', '사무엘상': '1sa', '사무엘하': '2sa',
+    '열왕기상': '1ki', '열왕기하': '2ki', '역대상': '1ch', '역대하': '2ch', '에스라': 'ezr',
+    '느헤미야': 'neh', '에스더': 'est', '욥기': 'job', '시편': 'psa', '잠언': 'pro',
+    '전도서': 'ecc', '아가': 'sng', '이사야': 'isa', '예레미야': 'jer', '예레미야애가': 'lam',
+    '에스겔': 'ezk', '다니엘': 'dan', '호세아': 'hos', '요엘': 'jol', '아모스': 'amo',
+    '오바댜': 'oba', '요나': 'jon', '미가': 'mic', '나훔': 'nam', '하박국': 'hab',
+    '스바냐': 'zep', '학개': 'hag', '스가랴': 'zec', '말라기': 'mal',
+    '마태복음': 'mat', '마가복음': 'mrk', '누가복음': 'luk', '요한복음': 'jhn', '사도행전': 'act',
+    '로마서': 'rom', '고린도전서': '1co', '고린도후서': '2co', '갈라디아서': 'gal', '에베소서': 'eph',
+    '빌립보서': 'php', '골로새서': 'col', '데살로니가전서': '1th', '데살로니가후서': '2th',
+    '디모데전서': '1ti', '디모데후서': '2ti', '디도서': 'tit', '빌레몬서': 'phm', '히브리서': 'heb',
+    '야고보서': 'jas', '베드로전서': '1pe', '베드로후서': '2pe', '요한일서': '1jn',
+    '요한이서': '2jn', '요한삼서': '3jn', '유다서': 'jud', '요한계시록': 'rev'
+  };
+  var ALL_BOOKS = BIBLE_BOOKS.old.concat(BIBLE_BOOKS.new);
+
+  // ── Phase 2: 주님과의 약속 카테고리 메뉴판 ──
+  var PROMISE_CATS = [
+    { key: 'word', icon: '📖', label: '말씀 읽기', presets: ['매일 성경 1장 읽기', '매일 성경 3장 읽기', '이번 주 성경 5장 읽기', '오늘 말씀 한 장 읽기'] },
+    { key: 'transcribe', icon: '✍️', label: '성경 필사', presets: ['매일 한 절 필사', '이번 주 3구절 필사', '매일 한 장 필사'] },
+    { key: 'prayer', icon: '🙏', label: '매일 기도', presets: ['매일 10분 기도', '매일 30분 기도', '아침·저녁 기도'] },
+    { key: 'dawn', icon: '🌅', label: '새벽기도', presets: ['새벽기도 출석', '새벽기도 음향 섬김 (월~금)', '새벽기도 함께 깨우기'] },
+    { key: 'worship', icon: '⛪', label: '주일/수요 예배 출석', presets: ['주일 예배 출석', '수요 예배 출석', '주일 1부 예배 출석'] },
+    { key: 'evangelism', icon: '📣', label: '전도·복음 전달', presets: ['토요 전도 집회 섬김', '올해 전도 목표 3명', '오늘 복음 한마디 나누기', '전도 대상자를 위해 기도하기'] },
+    { key: 'serve', icon: '🤲', label: '나의 섬김 (축복의 통로)', presets: ['반주', '찬양대', '주방 봉사', '차량 봉사', '화장실·주변 청소', '주일학교 교사', '방송/음향', '새가족 안내', '기도 중보'] },
+    { key: 'custom', icon: '➕', label: '직접 만들기', presets: [] }
+  ];
+  var PROMISE_PERIODS = [
+    { key: 'day', label: '하루' },
+    { key: 'week', label: '이번 주' },
+    { key: 'month', label: '이번 달' },
+    { key: 'year', label: '올 한 해' }
+  ];
+  // 월요일부터 일요일 순서
+  var WEEKDAY_CHOICES = [
+    { v: 1, label: '월' }, { v: 2, label: '화' }, { v: 3, label: '수' }, { v: 4, label: '목' },
+    { v: 5, label: '금' }, { v: 6, label: '토' }, { v: 0, label: '일' }
+  ];
+  // 도장을 찍었을 때 함께 보여 주는 격려 한마디 (평가·재촉 없이)
+  var STAMP_MESSAGES = [
+    '오늘의 한 걸음을 주님이 기뻐하세요.',
+    '이만큼 이어 오셨네요, 감사합니다.',
+    '작은 한 걸음이 쌓여 큰 길이 돼요.',
+    '오늘도 주님 앞에 한 걸음 남겼어요!',
+    '잘하셨어요. 내일도 천천히 이어가요.'
+  ];
+
+  function promiseCat(key) {
+    for (var i = 0; i < PROMISE_CATS.length; i++) { if (PROMISE_CATS[i].key === key) return PROMISE_CATS[i]; }
+    return null;
+  }
+
+  function periodWord(type) {
+    for (var i = 0; i < PROMISE_PERIODS.length; i++) { if (PROMISE_PERIODS[i].key === type) return PROMISE_PERIODS[i].label; }
+    return '';
+  }
+
+  /* ---------- 글자·날짜 도우미 ---------- */
+
+  function esc(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function uid(prefix) {
+    return (prefix || 'id') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  function ymd(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+
+  function today() { return ymd(new Date()); }
+
+  function parseYmd(s) {
+    var p = String(s || '').split('-');
+    return new Date(Number(p[0]) || 1970, (Number(p[1]) || 1) - 1, Number(p[2]) || 1);
+  }
+
+  function dateAdd(s, delta) {
+    var d = parseYmd(s);
+    d.setDate(d.getDate() + delta);
+    return ymd(d);
+  }
+
+  function fmtDateKo(s) {
+    var d = parseYmd(s);
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WD[d.getDay()] + ')';
+  }
+
+  // "2027.1.1"
+  function fmtDot(s) {
+    if (!s) return '';
+    var d = parseYmd(s);
+    return d.getFullYear() + '.' + (d.getMonth() + 1) + '.' + d.getDate();
+  }
+
+  // "1월 1일 (금)"
+  function fmtMonthDayKo(s) {
+    if (!s) return '';
+    var d = parseYmd(s);
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WD[d.getDay()] + ')';
+  }
+
+  // "YYYY-MM" (그 달의 열쇠)
+  function monthKey(s) { return String(s || '').slice(0, 7); }
+
+  // 두 날짜(YYYY-MM-DD) 사이의 날수
+  function daysBetween(fromYmd, toYmd) {
+    if (!fromYmd || !toYmd) return 0;
+    var ms = parseYmd(toYmd).getTime() - parseYmd(fromYmd).getTime();
+    return Math.max(0, Math.round(ms / 86400000));
+  }
+
+  // 주어진 기간(하루 / 이번 주 / 이번 달 / 올 한 해)의 시작·끝 날짜
+  function periodRange(type) {
+    var now = new Date();
+    if (type === 'day') { var a = ymd(now); return { start: a, end: a }; }
+    if (type === 'week') {
+      var ws = startOfWeek(now);
+      var we = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + 6, 12);
+      return { start: ymd(ws), end: ymd(we) };
+    }
+    if (type === 'month') {
+      var m1 = new Date(now.getFullYear(), now.getMonth(), 1, 12);
+      var m2 = new Date(now.getFullYear(), now.getMonth() + 1, 0, 12);
+      return { start: ymd(m1), end: ymd(m2) };
+    }
+    return { start: now.getFullYear() + '-01-01', end: now.getFullYear() + '-12-31' };
+  }
+
+  // [1,2,3,4,5] → "월~금" / [1,3,5] → "월·수·금" / 7일 전부 → "매일"
+  function weekdayText(days) {
+    if (!days || !days.length) return '';
+    var order = [1, 2, 3, 4, 5, 6, 0];
+    var set = days.map(Number);
+    var seq = order.filter(function (d) { return set.indexOf(d) >= 0; });
+    if (!seq.length) return '';
+    if (seq.length === 7) return '매일';
+    var i0 = order.indexOf(seq[0]);
+    var i1 = order.indexOf(seq[seq.length - 1]);
+    if (seq.length >= 3 && (i1 - i0) === seq.length - 1) return WD[seq[0]] + '~' + WD[seq[seq.length - 1]];
+    return seq.map(function (d) { return WD[d]; }).join('·');
+  }
+
+  /* ---------- 대한성서공회 ‘개역개정’ 공식 링크 (본문 미수록 · 외부 공식 페이지로만 연결) ---------- */
+
+  function bibleLinkUrl(book, chap, sec) {
+    var code = BIBLE_CODES[String(book || '').trim()];
+    var c = parseInt(chap, 10);
+    if (!code || !c || c < 1) return '';
+    var url = 'https://www.bskorea.or.kr/bible/korbibReadpage.php?version=GAE&book=' + code + '&chap=' + c;
+    var s = parseInt(sec, 10);
+    if (s && s >= 1) url += '&sec=' + s;
+    return url;
+  }
+
+  // ‘시편 23:1-6’ 같은 성경 구절 표기에서 책·장·절을 읽고 공식 링크 주소를 만듭니다.
+  function verseLinkFromRef(ref) {
+    var s = String(ref || '').trim();
+    if (!s) return '';
+    var best = '';
+    for (var i = 0; i < ALL_BOOKS.length; i++) {
+      var b = ALL_BOOKS[i];
+      if (s.indexOf(b) === 0 && b.length > best.length) best = b;
+    }
+    if (!best) return '';
+    var rest = s.slice(best.length).trim();
+    var m = rest.match(/^(\d+)\s*(?::\s*(\d+))?/);
+    if (!m) return '';
+    return bibleLinkUrl(best, m[1], m[2] || 0);
+  }
+
+  // 성경 읽기 기록의 절 범위(“1-6절”, “3절”)에서 첫 절 번호를 뽑습니다. 없으면 0.
+  function firstVerseNum(range) {
+    var m = String(range || '').match(/\d+/);
+    return m ? parseInt(m[0], 10) : 0;
+  }
+
+  function verseLinkHtml(url, extraClass) {
+    if (!url) return '';
+    return '<a class="verse-link' + (extraClass ? ' ' + extraClass : '') + '" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" aria-label="대한성서공회 개역개정에서 보기">개역개정 ↗</a>';
+  }
+
+  function fmtDateLongKo(d) {
+    return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + WD[d.getDay()] + '요일';
+  }
+
+  function relTime(iso) {
+    var t = new Date(iso).getTime();
+    if (!t) return '';
+    var diff = Date.now() - t;
+    if (diff < 60000) return '방금 전';
+    if (diff < 3600000) return Math.floor(diff / 60000) + '분 전';
+    if (diff < 86400000) return Math.floor(diff / 3600000) + '시간 전';
+    var days = Math.floor(diff / 86400000);
+    if (days === 1) return '어제';
+    if (days < 7) return days + '일 전';
+    var d = new Date(t);
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+  }
+
+  // 타이머 표시: 00:00 (분이 60을 넘어도 그대로 표시: 75:10)
+  function fmtClock(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    return pad2(Math.floor(sec / 60)) + ':' + pad2(sec % 60);
+  }
+
+  // "10분", "1분 30초", "1시간 5분"
+  function fmtDuration(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    if (sec < 60) return sec + '초';
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    if (m < 60) return m + '분' + (s >= 10 ? ' ' + s + '초' : '');
+    return Math.floor(m / 60) + '시간 ' + (m % 60) + '분';
+  }
+
+  // 통계용 분 표시
+  function fmtMinutes(sec) {
+    if (!sec) return '0분';
+    if (sec < 60) return '1분 미만';
+    return Math.round(sec / 60) + '분';
+  }
+
+  function minutesNum(sec) { return Math.round((sec || 0) / 60); }
+
+  // 홈 고리 안에 들어가는 짧은 시간 표시: "6초" → "10분" → "1시간"
+  function fmtRingTime(sec) {
+    if (!sec) return '0분';
+    if (sec < 60) return Math.floor(sec) + '초';
+    if (sec < 3600) return Math.round(sec / 60) + '분';
+    return Math.floor(sec / 3600) + '시간';
+  }
+
+  function startOfWeek(d) {
+    var x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    var day = x.getDay();
+    x.setDate(x.getDate() + (day === 0 ? -6 : 1 - day)); // 월요일 시작
+    return x;
+  }
+
+  function last7Days() {
+    var out = [];
+    var now = new Date();
+    for (var i = 6; i >= 0; i--) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      out.push(ymd(d));
+    }
+    return out;
+  }
+
+  function dayOfYear() {
+    var now = new Date();
+    var start = new Date(now.getFullYear(), 0, 0);
+    return Math.floor((now - start) / 86400000);
+  }
+
+  function byCreatedDesc(a, b) { return new Date(b.created_at).getTime() - new Date(a.created_at).getTime(); }
+  function byCreatedAsc(a, b) { return new Date(a.created_at).getTime() - new Date(b.created_at).getTime(); }
+
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true;
+  }
+
+  /* ---------- 한국어 조사 도우미 + 공동체/소그룹 이름 (멀티 교회·공동체 템플릿) ---------- */
+
+  function hasBatchim(word) {
+    var w = String(word || '').trim();
+    if (!w) return false;
+    var code = w.charCodeAt(w.length - 1);
+    if (code < 0xAC00 || code > 0xD7A3) return false;
+    return ((code - 0xAC00) % 28) !== 0;
+  }
+
+  function isRieul(word) {
+    var w = String(word || '').trim();
+    if (!w) return false;
+    var code = w.charCodeAt(w.length - 1);
+    if (code < 0xAC00 || code > 0xD7A3) return false;
+    return ((code - 0xAC00) % 28) === 8;
+  }
+
+  // kind: 'eun'(은/는) 'i'(이/가) 'eul'(을/를) 'ro'(으로/로) 'gwa'(과/와)
+  function josa(word, kind) {
+    var b = hasBatchim(word);
+    if (kind === 'eun') return b ? '은' : '는';
+    if (kind === 'i') return b ? '이' : '가';
+    if (kind === 'eul') return b ? '을' : '를';
+    if (kind === 'ro') return (b && !isRieul(word)) ? '으로' : '로';
+    if (kind === 'gwa') return b ? '과' : '와';
+    return '';
+  }
+
+  // 내가 속한 공동체(교회) 행 — 없으면 null
+  function community() {
+    if (!S || !S.profile || !S.profile.community_id) return null;
+    var id = S.profile.community_id;
+    var arr = S.communities || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+
+  function communityName() {
+    var c = community();
+    return (c && c.name ? String(c.name).trim() : '');
+  }
+
+  // 헤더 등에 보이는 공동체 표기: 내 공동체 이름 → 없으면 중립 문구
+  function brandSubtitle() {
+    return communityName() || APP_CONFIG.brandSubtitle;
+  }
+
+  // 작은 모임 부르는 이름: 목장(기본) / 구역 / 셀 / 소그룹
+  function grp() {
+    var c = community();
+    var label = (c && c.group_label ? String(c.group_label).trim() : '') || APP_CONFIG.defaultGroupLabel || '목장';
+    return label;
+  }
+  function grpEun() { return grp() + josa(grp(), 'eun'); }
+  function grpI() { return grp() + josa(grp(), 'i'); }
+  function grpEul() { return grp() + josa(grp(), 'eul'); }
+  function grpRo() { return grp() + josa(grp(), 'ro'); }
+  function grpMember() { return grp() + '원'; }
+  function grpLeaderWord() {
+    var map = { '목장': '목자', '구역': '구역장', '셀': '셀장', '소그룹': '소그룹장' };
+    return map[grp()] || (grp() + '장');
+  }
+  function grpEsc() { return esc(grp()); }
+
+  /* ---------- YouTube 주소에서 영상 ID 뽑기 ---------- */
+
+  function parseYoutubeId(input) {
+    var s = String(input || '').trim();
+    if (!s) return '';
+    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+    var m = s.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+    return m ? m[1] : '';
+  }
+
+  /* ---------- 계좌번호·후원금 문구 차단(안전 규칙) ---------- */
+
+  function looksLikeMoneyRequest(text) {
+    var s = String(text || '');
+    if (/계좌|입금|송금|통장/.test(s)) return true;
+    // 123-45-678901 / 110 123 456789 같은 숫자 덩어리
+    if (/\d{2,6}[-\s]\d{2,6}[-\s]\d{2,8}/.test(s)) return true;
+    if (/\d{10,14}/.test(s)) return true;
+    return false;
+  }
+
+  // 외부 링크는 http(s) 주소만 받습니다
+  function isHttpUrl(u) {
+    return /^https?:\/\/[^\s]+$/i.test(String(u || '').trim());
+  }
+
+  /* ===========================================================================
+     3. 저장소 어댑터 계층 (Storage Adapter Layer)
+        ┌────────────────────────────────────────────────────────────────────┐
+        │ 모든 화면 코드는 아래 5개 메서드만 호출합니다.                    │
+        │   Storage.loadAll()                  → 전체 상태 읽기             │
+        │   Storage.add(collection, row)       → 한 줄 추가                 │
+        │   Storage.update(collection,id,patch)→ 한 줄 수정                 │
+        │   Storage.remove(collection, id)     → 한 줄 삭제                 │
+        │   Storage.saveProfile(patch)         → 내 프로필 수정             │
+        └────────────────────────────────────────────────────────────────────┘
+     =========================================================================== */
+
+  function createLocalAdapter() {
+    var mem = null;
+
+    function persist() {
+      try { localStorage.setItem(LS_KEY, JSON.stringify(mem)); } catch (e) { /* 저장 공간 부족 등은 조용히 넘어감 */ }
+    }
+
+    function ensure() {
+      if (mem) return;
+      var raw = null;
+      try { raw = localStorage.getItem(LS_KEY); } catch (e) { raw = null; }
+      if (raw) {
+        try { mem = JSON.parse(raw); } catch (e) { mem = null; }
+      }
+      var hadPhase2 = !!(mem && Array.isArray(mem.promise_items));
+      if (!mem || mem.version !== DB_VERSION) {
+        mem = buildSeedState();
+        hadPhase2 = true;
+      }
+      mem = normalizeState(mem);
+      // Phase 1 때 저장해 둔 기기 데이터에는 2차 예시 약속을 한 번만 채워 줍니다.
+      if (!hadPhase2) seedPhase2Items(mem);
+      persist();
+    }
+
+    function col(name) {
+      ensure();
+      if (!Array.isArray(mem[name])) mem[name] = [];
+      return mem[name];
+    }
+
+    return {
+      name: 'local',
+      driverLabel: '이 기기에 저장 (데모 모드)',
+
+      loadAll: async function () {
+        ensure();
+        return JSON.parse(JSON.stringify(mem));
+      },
+
+      add: async function (collection, row) {
+        ensure();
+        var saved = Object.assign({}, row);
+        if (!saved.id) saved.id = uid(collection.slice(0, 2));
+        if (!saved.created_at) saved.created_at = new Date().toISOString();
+        col(collection).push(saved);
+        persist();
+        return Object.assign({}, saved);
+      },
+
+      update: async function (collection, id, patch) {
+        ensure();
+        var arr = col(collection);
+        for (var i = 0; i < arr.length; i++) {
+          if (arr[i].id === id) {
+            arr[i] = Object.assign({}, arr[i], patch);
+            persist();
+            return Object.assign({}, arr[i]);
+          }
+        }
+        return null;
+      },
+
+      remove: async function (collection, id) {
+        ensure();
+        mem[collection] = col(collection).filter(function (r) { return r.id !== id; });
+        persist();
+        return true;
+      },
+
+      saveProfile: async function (patch) {
+        ensure();
+        var next = Object.assign({}, mem.profile, patch);
+        next.id = mem.profile.id;
+        mem.profile = next;
+        persist();
+        return Object.assign({}, mem.profile);
+      },
+
+      // 공동체(교회) 이름·소그룹 이름·공식 링크 저장. 내 공동체가 없으면 새로 만들고 초대코드를 발급합니다.
+      saveCommunity: async function (name, groupLabel, youtubeUrl, websiteUrl) {
+        ensure();
+        var nm = String(name || '').trim();
+        if (!nm) throw new Error('공동체 이름을 적어 주세요.');
+        var label = String(groupLabel || '').trim() || '목장';
+        var yt = String(youtubeUrl || '').trim();
+        var web = String(websiteUrl || '').trim();
+        var cid = mem.profile.community_id;
+        var found = cid ? (mem.communities || []).filter(function (c) { return c.id === cid; })[0] : null;
+        if (found) {
+          found.name = nm;
+          found.group_label = label;
+          found.church_youtube_url = yt;
+          found.church_website_url = web;
+          persist();
+          return JSON.parse(JSON.stringify(found));
+        }
+        var charsC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        var ccode = '';
+        var cguard = 0;
+        do {
+          ccode = 'CM-';
+          for (var k = 0; k < 4; k++) ccode += charsC.charAt(Math.floor(Math.random() * charsC.length));
+          cguard++;
+        } while ((mem.communities || []).some(function (c) { return c.invite_code === ccode; }) && cguard < 60);
+        var crow = { id: uid('cm'), name: nm, group_label: label, invite_code: ccode, church_youtube_url: yt, church_website_url: web, is_sample: false, created_at: new Date().toISOString() };
+        mem.communities.push(crow);
+        mem.profile.community_id = crow.id;
+        mem.profile.mokjang_id = null;
+        persist();
+        return JSON.parse(JSON.stringify(crow));
+      },
+
+      // 공동체 초대코드로 참여 (데모: 이 기기에 있는 공동체 중에서 찾음)
+      joinCommunityByCode: async function (code) {
+        ensure();
+        var c = String(code || '').trim().toUpperCase();
+        var foundC = (mem.communities || []).filter(function (x) { return String(x.invite_code || '').toUpperCase() === c; })[0];
+        if (!foundC) {
+          var e0 = new Error('NOT_FOUND');
+          e0.code = 'NOT_FOUND';
+          throw e0;
+        }
+        mem.profile.community_id = foundC.id;
+        mem.profile.mokjang_id = null;
+        persist();
+        return JSON.parse(JSON.stringify(foundC));
+      },
+
+      // 초대코드로 목장 참여 (데모: 이 기기에 있는 목장 중에서 초대코드를 찾습니다)
+      joinByCode: async function (code) {
+        ensure();
+        var c = String(code || '').trim().toUpperCase();
+        var found = (mem.mokjangs || []).filter(function (m) { return String(m.invite_code || '').toUpperCase() === c; })[0];
+        if (!found) {
+          var err = new Error('NOT_FOUND');
+          err.code = 'NOT_FOUND';
+          throw err;
+        }
+        // 이미 다른 공동체에 속해 있으면 그 공동체의 목장에는 들어갈 수 없어요
+        if (found.community_id && mem.profile.community_id && found.community_id !== mem.profile.community_id) {
+          var err2 = new Error('OTHER_COMMUNITY');
+          err2.code = 'OTHER_COMMUNITY';
+          throw err2;
+        }
+        // 아직 공동체가 없으면 이 목장이 속한 공동체로 함께 들어갑니다
+        if (found.community_id && !mem.profile.community_id) mem.profile.community_id = found.community_id;
+        var myid = mem.profile.id;
+        var already = (mem.mokjang_members || []).some(function (x) { return x.mokjang_id === found.id && x.user_id === myid; });
+        if (!already) {
+          mem.mokjang_members.push({
+            id: uid('mm'), mokjang_id: found.id, user_id: myid,
+            display_name: (mem.profile.display_name || '').trim() || '성도', role: 'member', is_sample: false,
+            created_at: new Date().toISOString()
+          });
+        }
+        mem.profile.mokjang_id = found.id;
+        persist();
+        return JSON.parse(JSON.stringify(found));
+      },
+
+      // 새 목장 만들기 + 초대코드 발급 (만든 사람이 목자) — 공동체가 없으면 기본 공동체를 먼저 만듭니다
+      createMokjang: async function (name, description) {
+        ensure();
+        if (!mem.profile.community_id) {
+          var cc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+          var ccode2 = 'CM-';
+          for (var k2 = 0; k2 < 4; k2++) ccode2 += cc.charAt(Math.floor(Math.random() * cc.length));
+          var cdef = { id: uid('cm'), name: '우리 공동체', group_label: '목장', invite_code: ccode2, is_sample: false, created_at: new Date().toISOString() };
+          mem.communities.push(cdef);
+          mem.profile.community_id = cdef.id;
+        }
+        var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        var code = '';
+        var guard = 0;
+        do {
+          code = 'MJ-';
+          for (var i = 0; i < 4; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
+          guard++;
+        } while ((mem.mokjangs || []).some(function (m) { return m.invite_code === code; }) && guard < 60);
+        var myid2 = mem.profile.id;
+        var row = {
+          id: uid('mj'), community_id: mem.profile.community_id, name: name, description: description || '', invite_code: code,
+          owner_id: myid2, is_demo: false, is_sample: false, created_at: new Date().toISOString()
+        };
+        mem.mokjangs.push(row);
+        mem.mokjang_members.push({
+          id: uid('mm'), mokjang_id: row.id, user_id: myid2,
+          display_name: (mem.profile.display_name || '').trim() || '성도', role: 'leader', is_sample: false,
+          created_at: new Date().toISOString()
+        });
+        mem.profile.mokjang_id = row.id;
+        persist();
+        return JSON.parse(JSON.stringify(row));
+      },
+
+      reset: async function () {
+        try {
+          localStorage.removeItem(LS_KEY);
+          localStorage.removeItem(LS_PREFS_KEY);
+          localStorage.removeItem(LS_TIMER_KEY);
+        } catch (e) { /* ignore */ }
+      }
+    };
+  }
+
+  /* ---------------------------------------------------------------------------
+     Phase 2용 Supabase 어댑터 (무료 요금제)
+     - Supabase JS 라이브러리 없이 REST(PostgREST) + 익명 로그인만으로 동작합니다.
+     - 보안(비공개 기도·목장 비밀방)은 전적으로 schema.sql 의 RLS 정책이 담당합니다.
+     - ⚠ 이 어댑터는 Supabase 프로젝트를 연결하기 전까지 실제 실행 검증을 하지 못한
+       'Phase 2 준비 코드'입니다. 연결 후 schema.sql 과 함께 꼭 점검하세요.
+     --------------------------------------------------------------------------- */
+  function createSupabaseAdapter(cfg) {
+    var base = String(cfg.supabaseUrl || '').replace(/\/+$/, '');
+    var SESSION_KEY = 'mokjang_sb_session_v1';
+    var session = null;
+
+    function authHeaders(extra) {
+      var h = { 'apikey': cfg.supabaseAnonKey, 'Content-Type': 'application/json' };
+      h['Authorization'] = 'Bearer ' + ((session && session.access_token) ? session.access_token : cfg.supabaseAnonKey);
+      if (extra) Object.assign(h, extra);
+      return h;
+    }
+
+    async function ensureSession() {
+      if (session && session.access_token) return session;
+      try {
+        var raw = localStorage.getItem(SESSION_KEY);
+        if (raw) session = JSON.parse(raw);
+      } catch (e) { session = null; }
+      if (session && session.access_token) return session;
+      // 익명 로그인: Supabase 대시보드 → Authentication → Sign In / Providers → Anonymous sign-ins ON
+      var res = await fetch(base + '/auth/v1/signup', {
+        method: 'POST',
+        headers: { 'apikey': cfg.supabaseAnonKey, 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      if (!res.ok) throw new Error('Supabase 익명 로그인에 실패했어요 (' + res.status + ')');
+      session = await res.json();
+      try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (e) { /* ignore */ }
+      return session;
+    }
+
+    async function rest(method, path, body, prefer) {
+      await ensureSession();
+      var res = await fetch(base + '/rest/v1/' + path, {
+        method: method,
+        headers: authHeaders(prefer ? { 'Prefer': prefer } : null),
+        body: body ? JSON.stringify(body) : undefined
+      });
+      var text = await res.text();
+      var data = null;
+      try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+      if (!res.ok) {
+        var msg = (data && (data.message || data.error_description || data.msg)) || text || ('HTTP ' + res.status);
+        throw new Error('Supabase 오류(' + res.status + '): ' + msg);
+      }
+      return data;
+    }
+
+    return {
+      name: 'supabase',
+      driverLabel: 'Supabase 실시간 공유',
+
+      loadAll: async function () {
+        var s = await ensureSession();
+        var myId = s.user.id;
+        var prof = await rest('GET', 'profiles?id=eq.' + myId + '&select=*');
+        if (!prof || !prof.length) {
+          await rest('POST', 'profiles', [{ id: myId, display_name: '' }]);
+          prof = [{ id: myId, display_name: '', community_id: null, role: 'member', mokjang_id: null, created_at: new Date().toISOString() }];
+        }
+        var state = { version: DB_VERSION, profile: prof[0] };
+        for (var i = 0; i < COLLECTIONS.length; i++) {
+          var t = COLLECTIONS[i];
+          state[t] = await rest('GET', t + '?select=*&order=created_at.desc&limit=500');
+        }
+        return normalizeState(state);
+      },
+
+      add: async function (collection, row) {
+        // 로컬(localStorage)에서 만든 문자열 id(예: 'pr-…')는 uuid 컬럼에 넣을 수 없으므로,
+        // Supabase 모드에서는 uuid 가 아닌 id 를 빼고 서버(gen_random_uuid)가 만들게 합니다.
+        var payload = Object.assign({}, row);
+        if (payload.id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(payload.id))) {
+          delete payload.id;
+        }
+        var data = await rest('POST', collection, [payload], 'return=representation');
+        return (data && data[0]) || row;
+      },
+
+      update: async function (collection, id, patch) {
+        var data = await rest('PATCH', collection + '?id=eq.' + encodeURIComponent(id), patch, 'return=representation');
+        return (data && data[0]) || null;
+      },
+
+      remove: async function (collection, id) {
+        await rest('DELETE', collection + '?id=eq.' + encodeURIComponent(id));
+        return true;
+      },
+
+      saveProfile: async function (patch) {
+        var s = await ensureSession();
+        var data = await rest('PATCH', 'profiles?id=eq.' + s.user.id, patch, 'return=representation');
+        return (data && data[0]) || patch;
+      },
+
+      // Phase 2: 초대코드 참여·목장 생성은 SECURITY DEFINER RPC 로만 가능합니다(schema.sql 참고).
+      joinByCode: async function (code) {
+        var data = await rest('POST', 'rpc/join_mokjang_by_code', { p_code: String(code || '').trim().toUpperCase() });
+        return Array.isArray(data) ? data[0] : data;
+      },
+
+      createMokjang: async function (name, description) {
+        var data = await rest('POST', 'rpc/create_mokjang', { p_name: String(name || '').trim(), p_description: String(description || '') });
+        return Array.isArray(data) ? data[0] : data;
+      },
+
+      // 공동체(교회) 만들기 또는 내 공동체 이름·소그룹 이름·공식 링크 저장
+      saveCommunity: async function (name, groupLabel, youtubeUrl, websiteUrl) {
+        var data = await rest('POST', 'rpc/save_community', {
+          p_name: String(name || '').trim(),
+          p_group_label: String(groupLabel || '목장'),
+          p_youtube_url: String(youtubeUrl || ''),
+          p_website_url: String(websiteUrl || '')
+        });
+        return Array.isArray(data) ? data[0] : data;
+      },
+
+      joinCommunityByCode: async function (code) {
+        var data = await rest('POST', 'rpc/join_community_by_code', { p_code: String(code || '').trim().toUpperCase() });
+        return Array.isArray(data) ? data[0] : data;
+      },
+
+      reset: async function () { /* 서버 데이터는 기기에서 지우지 않습니다 */ }
+    };
+  }
+
+  function chooseStorage() {
+    var c = APP_CONFIG.storage || {};
+    if (c.driver === 'supabase' && c.supabaseUrl && c.supabaseAnonKey) {
+      return createSupabaseAdapter(c);
+    }
+    return createLocalAdapter();
+  }
+
+  var Storage = chooseStorage();
+
+  /* ---------- 기기 환경설정 (저장소 어댑터와 무관한 이 기기 설정) ---------- */
+
+  var Prefs = {
+    data: {
+      prayer_goal_min: 10, install_dismissed: false, welcome_done: false,
+      // Phase 2 (이 기기에만 저장되는 환경설정)
+      large_text: false,                                 // 어르신 큰 글씨 모드
+      together_on: false,                               // 지금 함께 기도 중 참여
+      together_time: '밤 9시 5분 기도'                    // 우리 모임 약속 시간
+    },
+    load: function () {
+      try {
+        var raw = localStorage.getItem(LS_PREFS_KEY);
+        if (raw) {
+          var o = JSON.parse(raw);
+          if (o && typeof o === 'object') Object.assign(this.data, o);
+        }
+      } catch (e) { /* ignore */ }
+      return this.data;
+    },
+    save: function () {
+      try { localStorage.setItem(LS_PREFS_KEY, JSON.stringify(this.data)); } catch (e) { /* ignore */ }
+    }
+  };
+
+  // 큰 글씨 모드를 화면(body)에 적용합니다. CSS 의 body.large-text 규칙이 글씨·버튼·여백을 키워요.
+  function applyPrefs() {
+    try {
+      if (document.body) document.body.classList.toggle('large-text', !!Prefs.data.large_text);
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---------- 상태 정리(모든 어댑터가 같은 모양을 돌려주도록) ---------- */
+
+  function normalizeState(s) {
+    s = s || {};
+    s.version = DB_VERSION;
+    for (var i = 0; i < COLLECTIONS.length; i++) {
+      if (!Array.isArray(s[COLLECTIONS[i]])) s[COLLECTIONS[i]] = [];
+    }
+    if (!s.profile || typeof s.profile !== 'object') {
+      s.profile = { id: uid('me'), display_name: '', community_id: null, role: 'member', mokjang_id: null, created_at: new Date().toISOString() };
+    }
+    if (typeof s.profile.community_id === 'undefined') s.profile.community_id = null;
+    if (typeof s.profile.display_name !== 'string') s.profile.display_name = '';
+    if (typeof s.profile.mokjang_id === 'undefined') s.profile.mokjang_id = null;
+    // 공동체 행 기본값
+    for (var j = 0; j < s.communities.length; j++) {
+      var cm = s.communities[j];
+      if (typeof cm.group_label !== 'string' || !cm.group_label) cm.group_label = APP_CONFIG.defaultGroupLabel;
+      if (typeof cm.church_youtube_url !== 'string') cm.church_youtube_url = '';
+      if (typeof cm.church_website_url !== 'string') cm.church_website_url = '';
+    }
+    return s;
+  }
+
+  /* ===========================================================================
+     4. 시드 데이터 — 처음 열었을 때 화면이 살아 있어 보이도록 넣는 '예시' 글
+        (모두 is_sample: true 로 표시되고, 화면에 '예시' 배지가 붙습니다)
+     =========================================================================== */
+
+  function buildSeedPromises(userId) {
+    var yr = new Date().getFullYear();
+    var now = Date.now();
+    return [
+      {
+        id: 'pm-sample-1', user_id: userId, community_id: APP_CONFIG.demoCommunityId,
+        category: 'serve', label: '새벽기도 음향 섬김 (월~금)', period_type: 'year',
+        start_date: yr + '-01-01', end_date: yr + '-12-31', weekdays: [1, 2, 3, 4, 5],
+        is_active: true, is_paused: false, is_sample: true, created_at: new Date(now - 3600000).toISOString()
+      },
+      {
+        id: 'pm-sample-2', user_id: userId, community_id: APP_CONFIG.demoCommunityId,
+        category: 'word', label: '매일 성경 1장 읽기', period_type: 'year',
+        start_date: yr + '-01-01', end_date: yr + '-12-31', weekdays: [],
+        is_active: true, is_paused: false, is_sample: true, created_at: new Date(now - 7200000).toISOString()
+      }
+    ];
+  }
+
+  // Phase 1 때 이 기기에 저장해 둔 데이터에 2차 예시 약속을 한 번만 채워 넣습니다.
+  function seedPhase2Items(s) {
+    if (!s.promise_items || !s.promise_items.length) s.promise_items = buildSeedPromises(s.profile.id);
+  }
+
+  function buildSeedState() {
+    var now = Date.now();
+    var MIN = 60000, H = 3600000, D = 86400000;
+    function iso(ago) { return new Date(now - ago).toISOString(); }
+    var t = today();
+    var me = uid('me');
+    var demoId = APP_CONFIG.demoMokjangId;
+
+    return {
+      version: DB_VERSION,
+      profile: {
+        id: me, display_name: '', community_id: null,
+        role: 'member', mokjang_id: null, created_at: iso(0)
+      },
+
+      // 공동체(교회) — 멀티 교회·공동체 템플릿의 최상위 공간. 예시로 하나만 들어 있습니다.
+      communities: [
+        {
+          id: APP_CONFIG.demoCommunityId, name: '예시 공동체 (데모)', group_label: '목장',
+          invite_code: APP_CONFIG.demoInviteCode, church_youtube_url: '', church_website_url: '',
+          is_demo: true, is_sample: true, created_at: iso(30 * D)
+        }
+      ],
+
+      mokjangs: [
+        {
+          id: demoId, community_id: APP_CONFIG.demoCommunityId, name: '1번방 (데모)',
+          description: '처음 오셨다면 초대코드 ' + APP_CONFIG.demoInviteCode + ' 로 참여해 보세요. 함께 모이는 식구끼리 기도 제목과 말씀 나눔을 함께 보는 작은 방이에요.',
+          invite_code: APP_CONFIG.demoInviteCode, owner_id: 'sample-leader', is_demo: true, is_sample: true, created_at: iso(30 * D)
+        }
+      ],
+
+      mokjang_members: [
+        { id: 'mm-sample-1', mokjang_id: demoId, user_id: 'sample-leader', display_name: '박정은', role: 'leader', is_sample: true, created_at: iso(30 * D) },
+        { id: 'mm-sample-2', mokjang_id: demoId, user_id: 'sample-eunhye', display_name: '김은혜', role: 'member', is_sample: true, created_at: iso(22 * D) },
+        { id: 'mm-sample-3', mokjang_id: demoId, user_id: 'sample-pyeongan', display_name: '이평안', role: 'member', is_sample: true, created_at: iso(14 * D) }
+      ],
+
+      bible_logs: [],
+
+      transcription_logs: [
+        {
+          id: 'tr-sample-1', user_id: 'sample-eunhye', author_name: '김은혜', log_date: dateAdd(t, -1),
+          verse_ref: '시편 23:1', memo: '주님은 나의 목자, 부족함이 없네요. 오늘 이 한 절을 천천히 세 번 썼어요.',
+          photo_name: '', photo_url: '', share_to_mokjang: true, mokjang_id: demoId, is_sample: true, created_at: iso(1 * D + 2 * H)
+        },
+        {
+          id: 'tr-sample-2', user_id: 'sample-pyeongan', author_name: '이평안', log_date: dateAdd(t, -2),
+          verse_ref: '빌립보서 4:6', memo: '염려 대신 기도로. 오늘 마음이 참 놓였어요.',
+          photo_name: '', photo_url: '', share_to_mokjang: true, mokjang_id: demoId, is_sample: true, created_at: iso(2 * D + 5 * H)
+        }
+      ],
+
+      prayer_sessions: [],
+
+      prayer_requests: [
+        {
+          id: 'pr-sample-1', user_id: me, author_name: '', mokjang_id: null, visibility: 'private',
+          title: '나의 기도 제목', body: '올해는 매일 말씀을 가까이하게 하소서.\n(이 예시 글은 지우고 나만의 기도 제목을 적어 보세요.)',
+          verse_ref: '시편 23:1',
+          is_answered: false, answered_at: '', answered_note: '', is_sample: true, created_at: iso(2 * H)
+        },
+        {
+          id: 'pr-sample-2', user_id: 'sample-leader', author_name: '박정은', mokjang_id: demoId, visibility: 'mokjang',
+          title: '이번 주 우리 모임', body: '이번 주 함께 모이는 시간에 평안함과 은혜가 있기를, 처음 오시는 분이 편안히 머물 수 있기를 함께 기도해요.',
+          verse_ref: '', is_answered: false, answered_at: '', answered_note: '', is_sample: true, created_at: iso(5 * H)
+        },
+        {
+          id: 'pr-sample-3', user_id: 'sample-eunhye', author_name: '김은혜', mokjang_id: demoId, visibility: 'mokjang',
+          title: '몸이 편찮으신 이웃', body: '요즘 기력이 약해지신 우리 식구의 회복과 마음의 평안을 함께 기도해요.',
+          verse_ref: '시편 41:3', is_answered: false, answered_at: '', answered_note: '', is_sample: true, created_at: iso(1 * D + 3 * H)
+        },
+        {
+          id: 'pr-sample-4', user_id: 'sample-pyeongan', author_name: '이평안', mokjang_id: null, visibility: 'public',
+          title: '2027년 말씀의 해', body: '한 해 동안 우리 교회 모든 성도가 말씀 앞에 바른 마음으로 서고, 날마다 한 절씩이라도 마음에 새기도록 함께 기도해요.',
+          verse_ref: '', is_answered: false, answered_at: '', answered_note: '', is_sample: true, created_at: iso(8 * H)
+        },
+        {
+          id: 'pr-sample-5', user_id: 'sample-leader', author_name: '박정은', mokjang_id: null, visibility: 'public',
+          title: '다음 세대', body: '우리 아이들이 예배를 사랑하고 교회를 집처럼 느끼며 자라도록 함께 기도해요.',
+          verse_ref: '', is_answered: false, answered_at: '', answered_note: '', is_sample: true, created_at: iso(2 * D)
+        }
+      ],
+
+      prayer_amens: [
+        { id: 'pa-s1', prayer_id: 'pr-sample-2', user_id: 'sample-eunhye', created_at: iso(4 * H) },
+        { id: 'pa-s2', prayer_id: 'pr-sample-2', user_id: 'sample-pyeongan', created_at: iso(3 * H) },
+        { id: 'pa-s3', prayer_id: 'pr-sample-2', user_id: 'sample-leader', created_at: iso(2 * H) },
+        { id: 'pa-s4', prayer_id: 'pr-sample-3', user_id: 'sample-leader', created_at: iso(1 * D) },
+        { id: 'pa-s5', prayer_id: 'pr-sample-3', user_id: 'sample-pyeongan', created_at: iso(20 * H) },
+        { id: 'pa-s6', prayer_id: 'pr-sample-4', user_id: 'sample-leader', created_at: iso(7 * H) },
+        { id: 'pa-s7', prayer_id: 'pr-sample-4', user_id: 'sample-eunhye', created_at: iso(6 * H) },
+        { id: 'pa-s8', prayer_id: 'pr-sample-4', user_id: 'sample-pyeongan', created_at: iso(5 * H) },
+        { id: 'pa-s9', prayer_id: 'pr-sample-5', user_id: 'sample-eunhye', created_at: iso(30 * H) },
+        { id: 'pa-s10', prayer_id: 'pr-sample-5', user_id: 'sample-pyeongan', created_at: iso(26 * H) }
+      ],
+
+      prayer_replies: [
+        { id: 'prp-s1', prayer_id: 'pr-sample-2', user_id: 'sample-eunhye', author_name: '김은혜', body: '함께 기도할게요 🙏', is_sample: true, created_at: iso(3 * H) },
+        { id: 'prp-s2', prayer_id: 'pr-sample-4', user_id: 'sample-leader', author_name: '박정은', body: '한 해 동안 말씀으로 함께 세워지길 기도합니다.', is_sample: true, created_at: iso(6 * H) }
+      ],
+
+      mission_updates: [
+        {
+          id: 'mu-sample-1', user_id: 'sample-leader', title: '새 학기를 앞둔 아이들을 위해',
+          field_name: '태국 치앙마이', missionary_name: '현지 선교팀',
+          body: '개학을 앞두고 아이들과 가정에 필요한 것이 채워지도록, 그리고 현지 교회의 다음 세대 모임이 잘 세워지도록 함께 기도해 주세요.',
+          update_date: dateAdd(t, -3), official_url: '', is_sample: true, created_at: iso(3 * D)
+        },
+        {
+          id: 'mu-sample-2', user_id: 'sample-leader', title: '마을 식수 지원 사업',
+          field_name: '필리핀 세부', missionary_name: '지역 사역팀',
+          body: '마을 공동 우물 보수 공사가 안전하게 마무리되고, 이 일을 통해 이웃들의 마음이 열리도록 기도해 주세요.',
+          update_date: dateAdd(t, -10), official_url: '', is_sample: true, created_at: iso(10 * D)
+        }
+      ],
+
+      mission_prayers: [
+        { id: 'mp-s1', mission_id: 'mu-sample-1', user_id: 'sample-eunhye', created_at: iso(2 * D) },
+        { id: 'mp-s2', mission_id: 'mu-sample-1', user_id: 'sample-pyeongan', created_at: iso(1 * D) },
+        { id: 'mp-s3', mission_id: 'mu-sample-2', user_id: 'sample-leader', created_at: iso(8 * D) }
+      ],
+
+      // 유튜브 '공식 채널' 영상 링크 4개 (2027-01-01 oEmbed로 제목·채널 확인)
+      worship_links: [
+        {
+          id: 'wl-sample-1', user_id: 'sample-leader', title: '오직 주만이 (힐링보이스 김성결 · Official Audio)',
+          category: '힐링보이스', youtube_id: 'JVkSTsOS9ag', youtube_url: 'https://www.youtube.com/watch?v=JVkSTsOS9ag',
+          channel_name: 'DanalEntertainment', note: '마음을 채우는 맑은 목소리', is_sample: true, created_at: iso(4 * D)
+        },
+        {
+          id: 'wl-sample-2', user_id: 'sample-leader', title: '주 안에 있는 나에게 (Official Lyrics · 어노인팅 찬송가 1집)',
+          category: '찬양', youtube_id: 'g-T7TJNwNGk', youtube_url: 'https://www.youtube.com/watch?v=g-T7TJNwNGk',
+          channel_name: 'ANOINTING', note: '함께 부르기 좋은 찬송', is_sample: true, created_at: iso(3 * D)
+        },
+        {
+          id: 'wl-sample-3', user_id: 'sample-eunhye', title: '주 은혜임을 (소진영 인도 · 마커스워십)',
+          category: '찬양', youtube_id: '7kuBu5Qa3PA', youtube_url: 'https://www.youtube.com/watch?v=7kuBu5Qa3PA',
+          channel_name: 'MARKERS WORSHIP', note: '주의 은혜를 노래하는 찬양', is_sample: true, created_at: iso(2 * D)
+        },
+        {
+          id: 'wl-sample-4', user_id: 'sample-eunhye', title: '주 안에 있는 나에게 (힐링보이스 김성결 무대)',
+          category: '힐링보이스', youtube_id: 'V92UaLhUxnw', youtube_url: 'https://www.youtube.com/watch?v=V92UaLhUxnw',
+          channel_name: 'CGN', note: '힐링보이스 무대 클립', is_sample: true, created_at: iso(1 * D)
+        }
+      ],
+
+      study_links: [
+        {
+          id: 'sl-sample-1', mokjang_id: null, title: '주일 예배 유튜브 생중계', url: '',
+          schedule_note: '주일 오전 10시 · 교회 공식 유튜브 채널에서 함께 드려요',
+          is_sample: true, created_at: iso(5 * D)
+        },
+        {
+          id: 'sl-sample-2', mokjang_id: demoId, title: '우리 모임 필사 나눔 라이브', url: '',
+          schedule_note: '매주 수요일 오후 8시 · 모임 시작 전에 링크를 등록해요',
+          is_sample: true, created_at: iso(4 * D)
+        }
+      ],
+
+      /* ── Phase 2 시드 ── */
+      // 주님과의 약속 (예시 2개 — ‘예시’ 배지가 붙고, 언제든 잠시 쉬기·빼기가 돼요)
+      promise_items: buildSeedPromises(me),
+      stamp_logs: [],
+      gratitude_notes: [],
+      // 몰래 응원 쪽지함에 미리 들어 있는 예시 쪽지 한 장
+      encouragement_notes: [
+        {
+          id: 'en-sample-1', community_id: APP_CONFIG.demoCommunityId, mokjang_id: demoId,
+          from_user_id: 'sample-eunhye', from_name: '김은혜', to_user_id: me, to_name: '',
+          body: '오늘 기도 중에 생각나서 기도했어요 🤍', is_sample: true, created_at: iso(6 * H)
+        }
+      ],
+      // ‘저도 그랬어요 · 같이 기도해요’ 공감 (예시 기도 제목에 미리 담긴 공감)
+      prayer_empathy: [
+        { id: 'pe-s1', prayer_id: 'pr-sample-2', user_id: 'sample-eunhye', kind: 'me_too', is_sample: true, created_at: iso(3 * H) },
+        { id: 'pe-s2', prayer_id: 'pr-sample-3', user_id: 'sample-pyeongan', kind: 'me_too', is_sample: true, created_at: iso(20 * H) },
+        { id: 'pe-s3', prayer_id: 'pr-sample-4', user_id: 'sample-eunhye', kind: 'me_too', is_sample: true, created_at: iso(6 * H) },
+        { id: 'pe-s4', prayer_id: 'pr-sample-5', user_id: 'sample-pyeongan', kind: 'me_too', is_sample: true, created_at: iso(26 * H) }
+      ]
+    };
+  }
+
+  /* ===========================================================================
+     5. 앱 상태 · 화면 렌더
+     =========================================================================== */
+
+  var S = null;                 // 저장소에서 불러온 전체 상태(화면 캐시)
+  var deferredPrompt = null;    // PWA 설치 안내(prompt) 이벤트 보관
+
+  var ui = {
+    tab: 'today',
+    wordSub: 'bible',      // bible | transcribe | live
+    prayerScope: 'private', // private | mokjang | public | answered
+    mokjangSub: 'prayers',  // prayers | feed | links | members | notes
+    missionSub: 'mission',  // mission | worship
+    worshipFilter: 'all',
+    openReplies: {},
+    openCal: {},            // 펼쳐 둔 ‘이번 달 도장판’ (item id → true)
+    sheet: null,
+    sheetCtx: {}
+  };
+
+  function myId() { return S.profile.id; }
+  function myName() { return (S.profile.display_name || '').trim() || '성도'; }
+  function myMokjangId() { return S.profile.mokjang_id || null; }
+  function myMokjang() {
+    var id = myMokjangId();
+    if (!id) return null;
+    var found = S.mokjangs.filter(function (m) { return m.id === id; });
+    return found.length ? found[0] : null;
+  }
+
+  function chipRow(items, current, action, dataName) {
+    return '<div class="subchips" role="tablist">' + items.map(function (it) {
+      var act = it.key === current;
+      return '<button type="button" role="tab" aria-selected="' + (act ? 'true' : 'false') + '" class="chip' + (act ? ' is-active' : '') + '" data-action="' + action + '" data-' + dataName + '="' + esc(it.key) + '">' + it.label + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function emptyBox(emoji, title, desc) {
+    return '<div class="empty"><span class="empty-emoji" aria-hidden="true">' + emoji + '</span><strong>' + esc(title) + '</strong><span>' + esc(desc) + '</span></div>';
+  }
+
+  /* ---------- 오늘 (Home) ---------- */
+
+  function ringSvg(pct, color, value, label) {
+    pct = Math.max(0, Math.min(100, pct || 0));
+    var r = 34;
+    var c = 2 * Math.PI * r;
+    var off = c * (1 - pct / 100);
+    return '<div class="ring-item">' +
+      '<div class="ring-wrap">' +
+        '<svg class="ring" viewBox="0 0 88 88" aria-hidden="true">' +
+          '<circle class="ring-bg" cx="44" cy="44" r="' + r + '"></circle>' +
+          '<circle class="ring-fg" cx="44" cy="44" r="' + r + '" style="stroke:' + color + ';stroke-dasharray:' + c.toFixed(2) + ';stroke-dashoffset:' + off.toFixed(2) + ';transform:rotate(-90deg);transform-origin:44px 44px"></circle>' +
+        '</svg>' +
+        '<div class="ring-center"><strong>' + esc(value) + '</strong></div>' +
+      '</div>' +
+      '<span class="ring-label">' + esc(label) + '</span>' +
+    '</div>';
+  }
+
+  function todayStats() {
+    var t = today();
+    var bibleCount = S.bible_logs.filter(function (l) { return l.log_date === t && l.completed; }).length;
+    var transCount = S.transcription_logs.filter(function (l) { return l.log_date === t && l.user_id === myId(); }).length;
+    var prayerSec = S.prayer_sessions.filter(function (p) { return p.session_date === t; }).reduce(function (a, p) { return a + (Number(p.seconds) || 0); }, 0);
+    return { bible: bibleCount, trans: transCount, prayerSec: prayerSec };
+  }
+
+  function viewToday() {
+    var t = today();
+    var now = new Date();
+    var p = S.profile;
+    var mk = myMokjang();
+    var name = (p.display_name || '').trim();
+    var hr = now.getHours();
+    var greet = hr < 5 ? '고요한 새벽에도 주님이 함께하세요' : hr < 12 ? '좋은 아침이에요' : hr < 18 ? '평안한 오후예요' : '오늘도 수고 많으셨어요';
+    var st = todayStats();
+    var goalMin = Prefs.data.prayer_goal_min || 10;
+    var goalSec = goalMin * 60;
+
+    var biblePct = st.bible > 0 ? 100 : 0;
+    var transPct = st.trans > 0 ? 100 : 0;
+    var prayerPct = goalSec > 0 ? Math.min(100, st.prayerSec / goalSec * 100) : 0;
+
+    var summary;
+    if (!st.bible && !st.trans && !st.prayerSec) {
+      summary = '아직 오늘의 기록이 없어요. 작은 한 걸음부터 시작해 보세요.';
+    } else {
+      summary = '오늘 성경 ' + st.bible + '장 · 필사 ' + st.trans + '편 · 기도 ' + fmtMinutes(st.prayerSec);
+    }
+
+    // 이번 주 (월요일 시작)
+    var wk = ymd(startOfWeek(now));
+    var seenDays = {};
+    S.bible_logs.forEach(function (l) { if (l.completed && l.log_date >= wk && l.log_date <= t) seenDays[l.log_date] = 1; });
+    var wBible = Object.keys(seenDays).length;
+    var wTrans = S.transcription_logs.filter(function (l) { return l.user_id === myId() && l.log_date >= wk && l.log_date <= t; }).length;
+    var wPrayer = S.prayer_sessions.filter(function (s) { return s.session_date >= wk && s.session_date <= t; }).reduce(function (a, s) { return a + (Number(s.seconds) || 0); }, 0);
+
+    var note = ENCOURAGEMENTS[dayOfYear() % ENCOURAGEMENTS.length];
+    note = note.replace('{grp}', grp()).replace('{grpEun}', grpEun());
+    var cname = communityName();
+    var sub = cname || APP_CONFIG.brandSubtitle;
+    var hasCommunity = !!community();
+
+    var html = '';
+
+    html += '<section class="hero">' +
+      '<p class="hero-greeting">' + esc(greet) + (name ? ', ' + esc(name) + '님' : '') + ' 🙏</p>' +
+      '<h1 class="hero-title">오늘도 주님과 함께</h1>' +
+      '<p class="hero-date">' + esc(fmtDateLongKo(now)) + (cname ? ' · ' + esc(cname) : '') + '</p>' +
+      '<div class="hero-badges">' +
+        (hasCommunity
+          ? '<span class="badge badge-sky">⛪ ' + esc(sub) + '</span>'
+          : '<button type="button" class="badge badge-sky" data-action="open-sheet" data-sheet="community" data-mode="setup">⛪ ' + esc(sub) + ' · 설정하기</button>') +
+        '<button type="button" class="badge badge-gold" data-action="tab" data-tab="mokjang">🏡 ' + (mk ? esc(mk.name) : grpEsc() + ' 미가입 · 참여하기') + '</button>' +
+        '<button type="button" class="badge badge-sage large-toggle' + (Prefs.data.large_text ? ' is-on' : '') + '" id="btn-large-text" data-action="toggle-large-text" aria-pressed="' + (Prefs.data.large_text ? 'true' : 'false') + '">' + (Prefs.data.large_text ? '🔡 보통 글씨로' : '🔠 큰 글씨 모드') + '</button>' +
+      '</div>' +
+    '</section>';
+
+    // 우리 교회 공식 링크 카드 — 유튜브(주일 설교) · 홈페이지 (외부 공식 링크만, 영상·음원 보관 없음)
+    var cm = community();
+    var ytUrl = (cm && cm.church_youtube_url) ? cm.church_youtube_url : '';
+    var webUrl = (cm && cm.church_website_url) ? cm.church_website_url : '';
+    if (ytUrl || webUrl) {
+      html += '<section class="card church-card">' +
+        '<div class="church-card-head"><span class="badge badge-sky">📺 이번 주 설교 말씀</span><span class="muted-small">' + esc(sub) + '</span></div>' +
+        '<h2 class="church-card-title">' + esc(cname || '우리 교회') + ' 바로가기</h2>' +
+        (ytUrl ? '<a class="btn btn-primary btn-block" href="' + esc(ytUrl) + '" target="_blank" rel="noopener noreferrer">📺 우리 교회 유튜브 · 주일 설교 보기 ↗</a>' : '') +
+        (webUrl ? '<a class="btn btn-secondary btn-block" href="' + esc(webUrl) + '" target="_blank" rel="noopener noreferrer">🏠 우리 교회 홈페이지 · 안내 페이지 ↗</a>' : '') +
+        '<p class="muted-small">교회 공식 유튜브·홈페이지로만 연결돼요. 앱이 영상이나 음원을 직접 보관하지 않습니다.</p>' +
+      '</section>';
+    } else {
+      html += '<section class="card church-card is-empty">' +
+        '<div class="church-card-head"><span class="badge badge-sky">📺 이번 주 설교 말씀 · 우리 교회 바로가기</span></div>' +
+        '<p class="church-card-empty-text">설정에서 우리 교회 유튜브·홈페이지 링크를 넣어 보세요. 주일 설교 영상으로 바로 달려갈 수 있어요.</p>' +
+        '<button type="button" class="btn btn-secondary btn-block" data-action="open-sheet" data-sheet="community" data-mode="setup">🔗 우리 교회 링크 넣기</button>' +
+      '</section>';
+    }
+
+    // 📜 주님과의 약속 — 내가 고른 약속만 내 홈에 카드로 펼쳐집니다 (고른 약속만 담아 두는 방식)
+    html += promiseSection();
+
+    html += '<section class="card progress-card">' +
+      '<div class="card-head"><h2>오늘의 성장</h2><span>기도 목표 ' + goalMin + '분</span></div>' +
+      '<div class="rings">' +
+        ringSvg(biblePct, '#5E9FD8', st.bible + '장', '성경 읽기') +
+        ringSvg(transPct, '#D9A441', st.trans + '편', '필사') +
+        ringSvg(prayerPct, '#7FAE8B', fmtRingTime(st.prayerSec), '기도') +
+      '</div>' +
+      '<p class="summary-line">' + esc(summary) + '</p>' +
+    '</section>';
+
+    html += '<section>' +
+      '<h2 class="section-title">바로 시작하기</h2>' +
+      '<div class="quick-grid" style="margin-top:10px">' +
+        '<button type="button" class="quick-btn qb-sky" data-action="quick" data-quick="bible"><span class="q-ico" aria-hidden="true">📖</span><span>성경 읽기</span></button>' +
+        '<button type="button" class="quick-btn qb-gold" data-action="quick" data-quick="transcription"><span class="q-ico" aria-hidden="true">✍️</span><span>필사 쓰기</span></button>' +
+        '<button type="button" class="quick-btn qb-rose" data-action="quick" data-quick="prayer"><span class="q-ico" aria-hidden="true">🙏</span><span>기도 시작</span></button>' +
+        '<button type="button" class="quick-btn qb-sage" data-action="quick" data-quick="mokjang"><span class="q-ico" aria-hidden="true">🏡</span><span>우리 ' + grpEsc() + '</span></button>' +
+      '</div>' +
+    '</section>';
+
+    html += '<section class="week-strip">' +
+      '<div class="wstat"><strong>' + wBible + '일</strong><span>이번 주 성경</span></div>' +
+      '<div class="wstat"><strong>' + wTrans + '편</strong><span>이번 주 필사</span></div>' +
+      '<div class="wstat"><strong>' + esc(fmtMinutes(wPrayer)) + '</strong><span>이번 주 기도</span></div>' +
+    '</section>';
+
+    // 🌿 오늘 한 줄 감사 (날짜별 한 줄)
+    html += gratitudeCard();
+
+    // 📸 월말 나의 믿음 앨범 (1장 카드)
+    html += albumTeaserCard();
+
+    html += '<section class="card note-card">' +
+      '<span class="note-label">오늘의 한마디</span>' +
+      '<p class="note-text">' + esc(note) + '</p>' +
+    '</section>';
+
+    if (!isStandalone() && !Prefs.data.install_dismissed) {
+      html += '<section class="card install-card">' +
+        '<h3>📲 홈 화면에 추가하면 앱처럼 열려요</h3>' +
+        '<p>브라우저 메뉴에서 <b>‘홈 화면에 추가’</b>(아이폰은 공유 → 홈 화면에 추가)를 누르면 바탕화면에 아이콘이 생기고, 인터넷이 없어도 열려요.</p>' +
+        '<div class="btn-row">' +
+          (deferredPrompt ? '<button type="button" class="btn btn-primary btn-small" data-action="install">홈 화면에 추가</button>' : '') +
+          '<button type="button" class="btn btn-ghost btn-small" data-action="dismiss-install">나중에 할게요</button>' +
+        '</div>' +
+      '</section>';
+    }
+    return html;
+  }
+
+  /* ===========================================================================
+     5-b. Phase 2 — 주님과의 약속 · 참 잘했어요 도장판 · 오늘 한 줄 · 나의 믿음 앨범
+     =========================================================================== */
+
+  function myPromises() {
+    return (S.promise_items || []).filter(function (p) { return p.user_id === myId(); })
+      .sort(function (a, b) { return String(a.created_at || '').localeCompare(String(b.created_at || '')); });
+  }
+
+  function findPromise(id) {
+    var arr = S.promise_items || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+
+  function stampsFor(itemId) {
+    return (S.stamp_logs || []).filter(function (s) { return s.item_id === itemId && s.user_id === myId(); });
+  }
+
+  function stampOn(itemId, date) {
+    return stampsFor(itemId).some(function (s) { return s.stamped_on === date; });
+  }
+
+  // 그 달(YYYY-MM)에 찍은 도장 수
+  function countStampsIn(itemId, prefix) {
+    return stampsFor(itemId).filter(function (s) { return monthKey(s.stamped_on) === prefix; }).length;
+  }
+
+  function promisePeriodLine(item) {
+    var w = periodWord(item.period_type) || '기간';
+    return w + ' · ' + fmtDot(item.start_date) + ' ~ ' + fmtDot(item.end_date);
+  }
+
+  // 이번 주 도장 칸 (요일을 정한 약속은 그 요일만 보여요)
+  function promiseWeekStrip(item) {
+    var ws = startOfWeek(new Date());
+    var t = today();
+    var cells = '';
+    var wds = (item.weekdays || []).map(Number);
+    for (var i = 0; i < 7; i++) {
+      var d = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + i, 12);
+      var ds = ymd(d);
+      if (wds.length && wds.indexOf(d.getDay()) < 0) continue;
+      var on = stampOn(item.id, ds);
+      var future = ds > t;
+      var isToday = ds === t;
+      cells += '<span class="pw-day' + (on ? ' is-on' : '') + (future ? ' is-future' : '') + (isToday ? ' is-today' : '') + '">' +
+        '<span class="pw-wd">' + WD[d.getDay()] + '</span>' +
+        '<span class="pw-mark" aria-hidden="true">' + (on ? '⭕' : (future ? '·' : '')) + '</span>' +
+      '</span>';
+    }
+    if (!cells) return '';
+    return '<div class="promise-week" aria-label="이번 주 도장">' + cells + '</div>';
+  }
+
+  // 펼칠 수 있는 ‘이번 달 도장판’ — 빠진 날은 그냥 빈칸 (빨간 X 없음)
+  function promiseCalendar(item) {
+    var now = new Date();
+    var y = now.getFullYear(), m = now.getMonth();
+    var t = today();
+    var first = new Date(y, m, 1, 12);
+    var startDow = (first.getDay() + 6) % 7; // 월요일이 0
+    var total = new Date(y, m + 1, 0, 12).getDate();
+    var prefix = y + '-' + pad2(m + 1);
+    var cnt = countStampsIn(item.id, prefix);
+
+    var grid = '';
+    var wdOrder = [1, 2, 3, 4, 5, 6, 0];
+    for (var w = 0; w < 7; w++) grid += '<span class="pcal-wd">' + WD[wdOrder[w]] + '</span>';
+    for (var b = 0; b < startDow; b++) grid += '<span class="pc-blank" aria-hidden="true"></span>';
+    for (var day = 1; day <= total; day++) {
+      var d = new Date(y, m, day, 12);
+      var ds = y + '-' + pad2(m + 1) + '-' + pad2(day);
+      var inRange = ds >= item.start_date && ds <= item.end_date;
+      var future = ds > t;
+      var on = stampOn(item.id, ds);
+      var cls = 'pc-day';
+      var inner = '<span class="pc-num">' + day + '</span><span class="pc-mark" aria-hidden="true">';
+      if (!inRange) {
+        cls += ' is-off';
+        grid += '<span class="' + cls + '">' + inner + '</span></span>';
+      } else if (future) {
+        cls += ' is-future' + (ds === t ? ' is-today' : '');
+        grid += '<span class="' + cls + '">' + inner + '·</span></span>';
+      } else {
+        cls += (on ? ' is-stamp' : '') + ' is-open' + (ds === t ? ' is-today' : '');
+        grid += '<button type="button" class="' + cls + '" data-action="promise-stamp-day" data-item="' + esc(item.id) + '" data-date="' + ds + '" data-day="' + day + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + (m + 1) + '월 ' + day + '일 ' + (on ? '도장 취소' : '참 잘했어요 도장') + '">' + inner + (on ? '⭕' : '') + '</span></button>';
+      }
+    }
+
+    return '<div class="promise-cal" data-cal="' + esc(item.id) + '">' +
+      '<div class="pcal-head"><strong>' + y + '년 ' + (m + 1) + '월 도장판</strong><span>' + esc(item.label) + '</span></div>' +
+      '<div class="pcal-grid">' + grid + '</div>' +
+      '<p class="pcal-sum">이번 달 ' + esc(item.label) + ' <strong>' + cnt + '번</strong> 도장! 🎉</p>' +
+      '<p class="pcal-gentle">빈칸은 그냥 빈칸이에요. 괜찮아요, 오늘 다시 이어가요!</p>' +
+    '</div>';
+  }
+
+  function promiseCard(item) {
+    var cat = promiseCat(item.category) || { icon: '📜' };
+    var t = today();
+    var todayOn = stampOn(item.id, t);
+    var mCount = countStampsIn(item.id, monthKey(t));
+    var wkTxt = weekdayText(item.weekdays);
+    var calOpen = !!ui.openCal[item.id];
+    var wds = (item.weekdays || []).map(Number);
+    var todayWdOff = wds.length > 0 && wds.indexOf(new Date().getDay()) < 0;
+
+    return '<article class="card promise-card' + (item.is_sample ? ' is-sample' : '') + (todayOn ? ' is-stamped' : '') + '" data-promise="' + esc(item.id) + '">' +
+      '<div class="promise-head">' +
+        '<div class="promise-title-wrap"><span class="promise-ico" aria-hidden="true">' + cat.icon + '</span>' +
+          '<h3 class="promise-title">' + esc(item.label) + '</h3></div>' +
+        (item.is_sample ? '<span class="sample-chip">예시</span>' : '') +
+      '</div>' +
+      '<p class="promise-period">' + esc(promisePeriodLine(item)) + (wkTxt ? ' · ' + esc(wkTxt) : '') + '</p>' +
+      promiseWeekStrip(item) +
+      '<p class="promise-count">이번 달 ' + esc(item.label) + ' <strong>' + mCount + '번</strong> 도장!</p>' +
+      (todayWdOff ? '<p class="promise-rest">오늘은 요일을 정해 두지 않은 날이에요. 그래도 마음이 되면 찍어도 좋아요.</p>' : '') +
+      '<div class="promise-actions">' +
+        '<button type="button" class="stamp-btn' + (todayOn ? ' is-on' : '') + '" data-action="stamp" data-id="' + esc(item.id) + '" aria-pressed="' + (todayOn ? 'true' : 'false') + '">' + (todayOn ? '⭕ 참 잘했어요!' : '✔ 오늘 참 잘했어요') + '</button>' +
+        '<button type="button" class="mini-btn" data-action="promise-cal" data-id="' + esc(item.id) + '" aria-expanded="' + (calOpen ? 'true' : 'false') + '">📅 도장판</button>' +
+        '<button type="button" class="mini-btn" data-action="promise-pause" data-id="' + esc(item.id) + '">⏸ 잠시 쉬기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="promise_items" data-id="' + esc(item.id) + '">✕ 빼기</button>' +
+      '</div>' +
+      (calOpen ? promiseCalendar(item) : '') +
+    '</article>';
+  }
+
+  function promiseSection() {
+    var all = myPromises();
+    var t = today();
+    var active = all.filter(function (p) { return !p.is_paused && t <= p.end_date; });
+    var paused = all.filter(function (p) { return p.is_paused && t <= p.end_date; });
+    var ended = all.filter(function (p) { return t > p.end_date; });
+
+    var html = '<section class="promise-section" id="promise-section">' +
+      '<div class="promise-sec-head"><h2 class="section-title">📜 주님과의 약속</h2>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="open-sheet" data-sheet="promise">➕ 약속 담기</button></div>' +
+      '<p class="promise-sec-sub">올 한 해 하나님 앞에 고른 약속을 내 홈에서 한 칸씩 채워요. 도장판은 <b>나만 보기</b>가 기본이에요.</p>';
+
+    if (!active.length) {
+      html += '<div class="empty promise-empty"><span class="empty-emoji" aria-hidden="true">📜</span>' +
+        '<strong>아직 담긴 약속이 없어요</strong>' +
+        '<span>올 한 해 하나님 앞에 무엇을 해 볼까요? 카테고리 메뉴판에서 골라 담아 보세요.</span>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="open-sheet" data-sheet="promise">카테고리 보기</button></div>';
+    } else {
+      html += '<div class="promise-list">' + active.map(promiseCard).join('') + '</div>';
+    }
+
+    if (paused.length) {
+      html += '<div class="promise-paused"><p class="promise-paused-title">⏸ 잠시 쉬는 약속 ' + paused.length + '개 <span>— 기록은 그대로 남아 있어요</span></p>' +
+        paused.map(function (p) {
+          return '<div class="promise-row"><span class="pr-name">' + esc(p.label) + '</span>' +
+            '<button type="button" class="mini-btn" data-action="promise-pause" data-id="' + esc(p.id) + '">▶ 다시 시작</button>' +
+            '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="promise_items" data-id="' + esc(p.id) + '">✕ 빼기</button></div>';
+        }).join('') + '</div>';
+    }
+
+    if (ended.length) {
+      html += '<div class="promise-paused"><p class="promise-paused-title">🎉 잘 마쳤어요 <span>— 기간이 끝난 약속은 조용히 접어 두었어요</span></p>' +
+        ended.map(function (p) {
+          var n = stampsFor(p.id).length;
+          return '<div class="promise-row"><span class="pr-name">' + esc(p.label) + ' · ' + n + '번 도장</span>' +
+            '<button type="button" class="mini-btn" data-action="promise-again" data-id="' + esc(p.id) + '">다시 담을까요?</button>' +
+            '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="promise_items" data-id="' + esc(p.id) + '">✕ 빼기</button></div>';
+        }).join('') + '</div>';
+    }
+
+    return html + '</section>';
+  }
+
+  function showStampBurst() {
+    try {
+      var el = document.createElement('div');
+      el.className = 'stamp-burst';
+      el.setAttribute('aria-hidden', 'true');
+      el.innerHTML = '<span class="stamp-burst-circle">⭕</span><span class="stamp-burst-text">참 잘했어요!</span>';
+      document.body.appendChild(el);
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 1150);
+    } catch (e) { /* 손맛 애니메이션이 안 보여도 저장은 됩니다 */ }
+  }
+
+  async function toggleStamp(itemId, date) {
+    var item = findPromise(itemId);
+    if (!item) return;
+    var ds = date || today();
+    var existing = stampsFor(itemId).filter(function (s) { return s.stamped_on === ds; })[0];
+    if (existing) {
+      await dbRemove('stamp_logs', existing.id);
+      render();
+      toast('도장을 취소했어요.');
+      return;
+    }
+    if (ds > today()) { toast('아직 오지 않은 날이에요.'); return; }
+    if (ds < item.start_date || ds > item.end_date) { toast('약속 기간 밖의 날이에요.'); return; }
+    await dbAdd('stamp_logs', {
+      id: uid('st'), item_id: itemId, user_id: myId(), stamped_on: ds, thank_note: '',
+      is_sample: false, created_at: new Date().toISOString()
+    });
+    var n = countStampsIn(itemId, monthKey(today()));
+    render();
+    showStampBurst();
+    toast('⭕ 참 잘했어요! ' + STAMP_MESSAGES[n % STAMP_MESSAGES.length]);
+  }
+
+  async function togglePromisePause(id) {
+    var item = findPromise(id);
+    if (!item) return;
+    var next = !item.is_paused;
+    await dbUpdate('promise_items', id, { is_paused: next });
+    render();
+    toast(next ? '잠시 쉬어요. 여기까지 찍은 도장은 그대로 남아 있어요.' : '다시 시작해요! 오늘도 한 칸씩 천천히.');
+  }
+
+  // 약속 담기 시트 — 카테고리에 따라 ‘무엇을 담을까요?’ 목록을 바꿉니다.
+  function promiseItemZone(catKey, curPreset) {
+    var cat = promiseCat(catKey) || PROMISE_CATS[0];
+    var presets = cat.presets || [];
+    var opts = '';
+    for (var i = 0; i < presets.length; i++) {
+      opts += '<option value="' + esc(presets[i]) + '"' + (curPreset === presets[i] ? ' selected' : '') + '>' + esc(presets[i]) + '</option>';
+    }
+    var isCustomVal = (curPreset && curPreset !== '__custom__' && presets.indexOf(curPreset) < 0);
+    opts += '<option value="__custom__"' + ((!curPreset || curPreset === '__custom__' || isCustomVal) ? ' selected' : '') + '>✍️ 직접 입력</option>';
+    var customVal = isCustomVal ? curPreset : '';
+    return '<label class="form-label" for="f-pr-item">무엇을 담을까요?</label>' +
+      '<select class="form-select" id="f-pr-item" name="item_preset">' + opts + '</select>' +
+      '<input class="form-input" id="f-pr-custom" name="label_custom" type="text" maxlength="60" value="' + esc(customVal) + '" placeholder="직접 적기 (예: 매일 감사 3가지, 가족 축복 기도)" autocomplete="off">' +
+      '<p class="form-help">‘직접 입력’을 고르면 위에 적은 이름으로 약속을 만들어 드려요.</p>';
+  }
+
+  function promiseFields(ctx) {
+    var curCat = (ctx.category && promiseCat(ctx.category)) ? ctx.category : 'word';
+    var curPeriod = ctx.period || 'year';
+    var curPreset = ctx.preset || '';
+    var curWds = (ctx.weekdays || []).map(Number);
+    return '<div class="form-row"><span class="form-label">어떤 약속을 담을까요? <span class="opt">(카테고리 메뉴판)</span></span>' +
+        '<div class="promise-cat-grid" role="radiogroup" aria-label="약속 카테고리">' +
+        PROMISE_CATS.map(function (c) {
+          return '<label class="promise-cat-chip"><input type="radio" name="category" value="' + c.key + '"' + (c.key === curCat ? ' checked' : '') + '><span><span aria-hidden="true">' + c.icon + '</span>' + esc(c.label) + '</span></label>';
+        }).join('') +
+        '</div></div>' +
+      '<div class="form-row" id="promise-item-zone">' + promiseItemZone(curCat, curPreset) + '</div>' +
+      '<div class="form-row"><span class="form-label">기간</span>' +
+        '<div class="radio-chips period-chips" role="radiogroup" aria-label="기간">' +
+        PROMISE_PERIODS.map(function (p) {
+          return '<label class="radio-chip"><input type="radio" name="period_type" value="' + p.key + '"' + (p.key === curPeriod ? ' checked' : '') + '><span>' + esc(p.label) + '</span></label>';
+        }).join('') + '</div>' +
+        '<p class="form-help">하루 / 이번 주 / 이번 달 / 올 한 해 중에서 고르세요. 기간이 끝나면 카드가 조용히 ‘잘 마쳤어요’로 접혀요.</p></div>' +
+      '<div class="form-row"><span class="form-label">요일 정하기 <span class="opt">(선택 · 안 정하면 아무 날이나)</span></span>' +
+        '<div class="weekday-chips" role="group" aria-label="요일 고르기">' +
+        WEEKDAY_CHOICES.map(function (w) {
+          var on = curWds.indexOf(w.v) >= 0;
+          return '<label class="wd-chip"><input type="checkbox" name="weekdays" value="' + w.v + '"' + (on ? ' checked' : '') + '><span>' + w.label + '</span></label>';
+        }).join('') + '</div>' +
+        '<p class="form-help">예) 월~금 새벽기도 섬김처럼 요일을 정하면 그 요일 칸에 도장을 찍어요. 몸이 힘든 날은 그냥 비워 두셔도 괜찮아요.</p></div>';
+  }
+
+  /* ---------- 🌿 오늘 한 줄 (감사 메모) ---------- */
+
+  function myGratitude() {
+    return (S.gratitude_notes || []).filter(function (g) { return g.user_id === myId(); })
+      .sort(function (a, b) { return String(b.note_date || '').localeCompare(String(a.note_date || '')); });
+  }
+
+  function gratitudeCard() {
+    var t = today();
+    var all = myGratitude();
+    var todayNote = null;
+    for (var i = 0; i < all.length; i++) { if (all[i].note_date === t) { todayNote = all[i]; break; } }
+    var recent = all.slice(0, 6);
+    var rows = recent.map(function (g) {
+      return '<li class="grat-item"><span class="grat-date">' + esc(fmtMonthDayKo(g.note_date)) + '</span>' +
+        '<span class="grat-body">' + esc(g.body) + '</span>' +
+        '<button type="button" class="icon-del" aria-label="이 감사 한 줄 삭제" data-action="del" data-collection="gratitude_notes" data-id="' + esc(g.id) + '">✕</button></li>';
+    }).join('');
+
+    return '<section class="card gratitude-card" id="gratitude-card">' +
+      '<div class="card-head"><h2>🌿 오늘 한 줄</h2><span>나의 감사 365 · ' + all.length + '줄</span></div>' +
+      '<p class="gratitude-sub">오늘 마음에 남은 감사 한 줄을 적어 두세요.</p>' +
+      '<form class="gratitude-form" data-form="gratitude">' +
+        '<input class="form-input" type="text" id="f-grat-body" name="body" maxlength="120" autocomplete="off" placeholder="예) 오늘도 건강하게 하루를 열게 하셔서 감사합니다" value="' + esc(todayNote ? todayNote.body : '') + '" aria-label="오늘의 감사 한 줄">' +
+        '<button type="submit" class="btn btn-primary btn-small" id="btn-grat-save">' + (todayNote ? '고치기' : '남기기') + '</button>' +
+      '</form>' +
+      (recent.length ? '<ul class="gratitude-list">' + rows + '</ul>' : '<p class="muted-small">첫 감사 한 줄을 남기면 이곳에 조용히 쌓여요. 하루 한 줄이면 충분해요.</p>') +
+    '</section>';
+  }
+
+  async function submitGratitude(form) {
+    var input = form.querySelector('input[name="body"]');
+    var body = input ? String(input.value || '').trim() : '';
+    if (!body) {
+      toast('오늘의 감사를 한 줄 적어 주세요.');
+      if (input) input.focus();
+      return;
+    }
+    if (body.length > 120) body = body.slice(0, 120);
+    var t = today();
+    var existing = null;
+    var arr = S.gratitude_notes || [];
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i].user_id === myId() && arr[i].note_date === t) { existing = arr[i]; break; }
+    }
+    if (existing) {
+      await dbUpdate('gratitude_notes', existing.id, { body: body, updated_at: new Date().toISOString() });
+      render();
+      toast('🌿 오늘의 감사를 고쳐서 남겼어요.');
+    } else {
+      await dbAdd('gratitude_notes', {
+        id: uid('gr'), user_id: myId(), note_date: t, body: body, is_sample: false, created_at: new Date().toISOString()
+      });
+      render();
+      toast('🌿 오늘의 감사를 남겼어요. 감사합니다.');
+    }
+  }
+
+  /* ---------- 📸 월말 나의 믿음 앨범 (1장 카드 + 이미지 저장) ---------- */
+
+  function albumStats() {
+    var now = new Date();
+    var y = now.getFullYear(), m = now.getMonth() + 1;
+    var prefix = y + '-' + pad2(m);
+    var me = myId();
+    function inM(d) { return monthKey(d) === prefix; }
+    var bible = (S.bible_logs || []).filter(function (l) { return l.completed && (l.user_id === me || !l.user_id) && inM(l.log_date); }).length;
+    var trans = (S.transcription_logs || []).filter(function (l) { return l.user_id === me && inM(l.log_date); }).length;
+    var stamps = (S.stamp_logs || []).filter(function (s) { return s.user_id === me && inM(s.stamped_on); }).length;
+    var grat = (S.gratitude_notes || []).filter(function (g) { return g.user_id === me && inM(g.note_date); }).length;
+    var answered = (S.prayer_requests || []).filter(function (p) {
+      return p.is_answered && p.answered_at && inM(p.answered_at) && (p.user_id === me || (p.visibility === 'private' && APP_CONFIG.storage.driver === 'local'));
+    }).length;
+    return { year: y, month: m, prefix: prefix, bible: bible, trans: trans, stamps: stamps, gratitude: grat, answered: answered };
+  }
+
+  function albumSummaryText(a) {
+    return a.year + '년 ' + a.month + '월, 내가 걸은 믿음 한 걸음: 말씀 ' + a.bible + '장 · 필사 ' + a.trans + '편 · 참 잘했어요 도장 ' + a.stamps + '개 · 감사 ' + a.gratitude + '줄 · 응답된 기도 ' + a.answered + '건';
+  }
+
+  function albumTeaserCard() {
+    var a = albumStats();
+    return '<section class="card album-teaser" id="album-teaser">' +
+      '<div class="album-teaser-top"><span class="badge badge-gold">📸 나의 믿음 앨범</span><span class="muted-small">' + a.year + '년 ' + a.month + '월</span></div>' +
+      '<h2 class="album-teaser-title">' + a.year + '년 ' + a.month + '월, 내가 걸은 믿음 한 걸음</h2>' +
+      '<p class="album-teaser-line">말씀 ' + a.bible + '장 · 필사 ' + a.trans + '편 · 참 잘했어요 도장 ' + a.stamps + '개 · 감사 ' + a.gratitude + '줄 · 응답된 기도 ' + a.answered + '건</p>' +
+      '<button type="button" class="btn btn-gold btn-block" data-action="open-album">📸 이번 달 앨범 카드 보기</button>' +
+    '</section>';
+  }
+
+  function albumCardHtml() {
+    var a = albumStats();
+    return '<div class="album-card" id="album-card">' +
+      '<span class="album-kicker">믿음 한 걸음 · 매일 믿음의 걸음걸이</span>' +
+      '<h3 class="album-title">' + a.year + '년 ' + a.month + '월,<br>내가 걸은 믿음 한 걸음</h3>' +
+      '<span class="album-ornament" aria-hidden="true">✦ ✦ ✦</span>' +
+      '<dl class="album-stats">' +
+        '<div><dt>말씀</dt><dd><strong>' + a.bible + '</strong>장</dd></div>' +
+        '<div><dt>필사</dt><dd><strong>' + a.trans + '</strong>편</dd></div>' +
+        '<div><dt>참 잘했어요 도장</dt><dd><strong>' + a.stamps + '</strong>개</dd></div>' +
+        '<div><dt>감사</dt><dd><strong>' + a.gratitude + '</strong>줄</dd></div>' +
+        '<div><dt>응답된 기도</dt><dd><strong>' + a.answered + '</strong>건</dd></div>' +
+      '</dl>' +
+      '<p class="album-line">이만큼 이어 오셨네요. 감사합니다.</p>' +
+      '<p class="album-foot">완벽한 신앙인이 아니라, 넘어져도 혼자가 아닌 동행</p>' +
+      '<p class="sr-only" id="album-summary">' + esc(albumSummaryText(a)) + '</p>' +
+    '</div>';
+  }
+
+  function albumSheetHtml() {
+    return '<div class="sheet-backdrop" data-action="backdrop">' +
+      '<div class="sheet album-sheet" role="dialog" aria-label="나의 믿음 앨범">' +
+        '<div class="sheet-handle" aria-hidden="true"></div>' +
+        '<div class="sheet-head"><h2 class="sheet-title">📸 나의 믿음 앨범</h2>' +
+          '<button type="button" class="sheet-close" data-action="close-sheet" aria-label="닫기">✕</button></div>' +
+        '<div class="sheet-body">' + albumCardHtml() +
+          '<p class="muted-small">이 카드는 이 기기에만 보여요. 이미지로 저장해 우리 모임 카카오톡에 조용히 나눠 보세요.</p>' +
+        '</div>' +
+        '<div class="sheet-foot">' +
+          '<button type="button" class="btn btn-ghost" data-action="close-sheet">닫기</button>' +
+          '<button type="button" class="btn btn-primary" data-action="album-save" id="album-save-btn">📥 이미지 저장</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function albumRoundRect(ctx, x, y, w, h, r) {
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); return; }
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+
+  // 나의 믿음 앨범 카드를 PNG 이미지로 저장합니다 (canvas → toBlob → 내려받기)
+  function saveAlbumImage() {
+    try {
+      var a = albumStats();
+      var W = 1080, H = 1350;
+      var cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      var ctx = cv.getContext('2d');
+      if (!ctx) { toast('이 기기에서는 이미지 저장이 어려워요.'); return; }
+      var F = '"Pretendard Variable", Pretendard, "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+
+      var g = ctx.createLinearGradient(0, 0, W, H);
+      g.addColorStop(0, '#DCEEFC');
+      g.addColorStop(0.52, '#FBF7EF');
+      g.addColorStop(1, '#FFF0D2');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+      // 은은한 원 두 개
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.beginPath(); ctx.arc(930, 150, 230, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(120, 1210, 260, 0, Math.PI * 2); ctx.fill();
+      // 카드
+      ctx.fillStyle = 'rgba(255,255,255,0.9)';
+      albumRoundRect(ctx, 70, 90, W - 140, H - 180, 56);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(217,164,65,0.55)';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#A9781F';
+      ctx.font = '700 36px ' + F;
+      ctx.fillText('믿음 한 걸음 · 매일 믿음의 걸음걸이', W / 2, 225);
+
+      ctx.fillStyle = '#22303F';
+      ctx.font = '800 82px ' + F;
+      ctx.fillText(a.year + '년 ' + a.month + '월,', W / 2, 380);
+      ctx.fillText('내가 걸은 믿음 한 걸음', W / 2, 485);
+
+      ctx.strokeStyle = '#E7BE6B';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(350, 560); ctx.lineTo(730, 560); ctx.stroke();
+
+      ctx.fillStyle = '#2F6699';
+      ctx.font = '800 56px ' + F;
+      ctx.fillText('말씀 ' + a.bible + '장  ·  필사 ' + a.trans + '편', W / 2, 680);
+      ctx.fillText('참 잘했어요 도장 ' + a.stamps + '개', W / 2, 785);
+      ctx.fillText('감사 ' + a.gratitude + '줄  ·  응답된 기도 ' + a.answered + '건', W / 2, 890);
+
+      ctx.fillStyle = '#46724F';
+      ctx.font = '800 48px ' + F;
+      ctx.fillText('이만큼 이어 오셨네요. 감사합니다.', W / 2, 1040);
+
+      ctx.fillStyle = '#74849A';
+      ctx.font = '600 32px ' + F;
+      ctx.fillText('완벽한 신앙인이 아니라, 넘어져도 혼자가 아닌 동행', W / 2, 1150);
+
+      var fname = '믿음한걸음_나의믿음앨범_' + a.prefix + '.png';
+      cv.toBlob(function (blob) {
+        if (!blob) { toast('이미지를 만들지 못했어요.'); return; }
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url; link.download = fname; link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        setTimeout(function () {
+          try { if (link.parentNode) link.parentNode.removeChild(link); URL.revokeObjectURL(url); } catch (e) { /* ignore */ }
+        }, 1500);
+        toast('📥 이번 달 앨범 카드를 이미지로 저장했어요.');
+      }, 'image/png');
+    } catch (e) {
+      toast('이미지를 만들지 못했어요.');
+    }
+  }
+
+  /* ---------- 말씀·필사 (Bible & Transcription) ---------- */
+
+  function viewWord() {
+    var chips = chipRow([
+      { key: 'bible', label: '📖 성경 읽기' },
+      { key: 'transcribe', label: '✍️ 필사 기록' },
+      { key: 'live', label: '📺 라이브·모임' }
+    ], ui.wordSub, 'word-sub', 'sub');
+    var body = ui.wordSub === 'bible' ? wordBible() : (ui.wordSub === 'transcribe' ? wordTranscribe() : wordLive());
+    return chips + body;
+  }
+
+  function bibleStreak() {
+    var done = {};
+    S.bible_logs.forEach(function (l) { if (l.completed) done[l.log_date] = 1; });
+    var cursor = today();
+    if (!done[cursor]) cursor = dateAdd(cursor, -1); // 오늘 아직 안 했어도 어제까지의 연속은 살아 있게
+    var n = 0;
+    while (done[cursor]) { n++; cursor = dateAdd(cursor, -1); }
+    return n;
+  }
+
+  function bibleLogCard(l) {
+    var badge = l.completed ? '<span class="badge badge-sage">✓ 읽음</span>' : '<span class="chip-soft">읽는 중</span>';
+    var vLink = verseLinkHtml(bibleLinkUrl(l.book, l.chapter, firstVerseNum(l.verse_range)));
+    return '<div class="log-item">' +
+      '<div class="log-bullet" aria-hidden="true">📖</div>' +
+      '<div class="log-main">' +
+        '<div class="log-top"><span class="log-ref">' + esc(l.book) + ' ' + esc(String(l.chapter)) + '장' + (l.verse_range ? ' <span class="muted">' + esc(l.verse_range) + '</span>' : '') + '</span>' + badge + vLink + '</div>' +
+        '<div class="log-meta">' + (l.testament === 'new' ? '신약' : '구약') + ' · ' + esc(fmtDateKo(l.log_date)) + '</div>' +
+        (l.reflection ? '<p class="log-note">' + esc(l.reflection) + '</p>' : '') +
+      '</div>' +
+      '<button type="button" class="icon-del" aria-label="이 기록 삭제" data-action="del" data-collection="bible_logs" data-id="' + esc(l.id) + '">✕</button>' +
+    '</div>';
+  }
+
+  function wordBible() {
+    var t = today();
+    var streak = bibleStreak();
+    var wkStart = ymd(startOfWeek(new Date()));
+    var seen = {};
+    S.bible_logs.forEach(function (l) { if (l.completed && l.log_date >= wkStart && l.log_date <= t) seen[l.log_date] = 1; });
+    var weekDays = Object.keys(seen).length;
+    var totalCh = S.bible_logs.filter(function (l) { return l.completed; }).length;
+    var all = S.bible_logs.slice().sort(function (a, b) {
+      var ka = (a.log_date || '') + (a.created_at || '');
+      var kb = (b.log_date || '') + (b.created_at || '');
+      return kb.localeCompare(ka);
+    });
+    var todays = all.filter(function (l) { return l.log_date === t; });
+    var older = all.filter(function (l) { return l.log_date !== t; }).slice(0, 7);
+
+    var html = '<section class="card stat-strip">' +
+      '<div><strong>🔥 ' + streak + '일</strong><span>연속 읽기</span></div>' +
+      '<div><strong>' + weekDays + '일</strong><span>이번 주</span></div>' +
+      '<div><strong>' + totalCh + '장</strong><span>누적 읽은 말씀</span></div>' +
+    '</section>';
+    html += '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="bible">＋ 오늘 읽은 말씀 기록하기</button>';
+    html += '<p class="muted-small">📌 성경 본문은 앱에 담지 않아요. 읽으신 책·장과 나만의 한 줄 메모만 기록합니다.</p>';
+    html += '<h3 class="list-title">오늘 읽은 말씀 <small>' + todays.length + '건</small></h3>';
+    html += todays.length
+      ? '<div class="log-list">' + todays.map(bibleLogCard).join('') + '</div>'
+      : emptyBox('📖', '아직 오늘 기록이 없어요', '오늘 읽으신 책과 장을 남겨 보세요. 한 장이면 충분해요.');
+
+    if (older.length) {
+      html += '<h3 class="list-title">지난 기록 <small>최근 ' + older.length + '건</small></h3>';
+      html += '<div class="log-list">' + older.map(bibleLogCard).join('') + '</div>';
+    }
+    return html;
+  }
+
+  function transcriptionCard(l, showAuthor) {
+    var tags = '';
+    if (l.is_sample) tags += '<span class="sample-chip">예시</span>';
+    if (l.share_to_mokjang) tags += '<span class="mine-chip">🏡 ' + grpEsc() + '에 나눔</span>';
+    if (l.photo_name) tags += '<span class="chip-soft">📷 ' + esc(l.photo_name) + '</span>';
+    var who = showAuthor ? esc(l.author_name || '성도') + ' · ' : '';
+    var canDel = (l.user_id === myId() || l.is_sample);
+    var vLink = verseLinkHtml(verseLinkFromRef(l.verse_ref));
+    return '<div class="log-item is-gold' + (l.is_sample ? ' is-sample' : '') + '">' +
+      '<div class="log-bullet" aria-hidden="true">✍️</div>' +
+      '<div class="log-main">' +
+        '<div class="log-top"><span class="log-ref">' + esc(l.verse_ref) + '</span>' + tags + vLink + '</div>' +
+        '<div class="log-meta">' + who + esc(fmtDateKo(l.log_date)) + ' · ' + esc(relTime(l.created_at)) + '</div>' +
+        (l.memo ? '<p class="log-note">' + esc(l.memo) + '</p>' : '') +
+      '</div>' +
+      (canDel ? '<button type="button" class="icon-del" aria-label="이 기록 삭제" data-action="del" data-collection="transcription_logs" data-id="' + esc(l.id) + '">✕</button>' : '') +
+    '</div>';
+  }
+
+  function wordTranscribe() {
+    var mine = S.transcription_logs.filter(function (l) { return l.user_id === myId(); }).sort(byCreatedDesc);
+    var mk = myMokjang();
+    var html = '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="transcription">＋ 오늘의 필사 기록하기</button>';
+    html += '<p class="muted-small">✍️ 오늘 만난 말씀 한 절을 옮겨 적고, 마음에 남은 생각을 적어 두세요.' +
+      (mk ? ' ‘우리 ' + grpEsc() + '에 나누기’를 체크하면 ' + grpEsc() + ' 나눔 피드에도 올라가요.' : ' ' + grpEsc() + '에 참여하면 나눔 피드에 함께 나눌 수 있어요.') + '</p>';
+    html += '<h3 class="list-title">나의 필사 기록 <small>' + mine.length + '편</small></h3>';
+    if (!mine.length) {
+      html += emptyBox('✍️', '아직 필사 기록이 없어요', '오늘 읽은 말씀 한 절을 적어 보세요. 예) 시편 23:1');
+    } else {
+      html += '<div class="log-list">' + mine.slice(0, 30).map(function (l) { return transcriptionCard(l, false); }).join('') + '</div>';
+    }
+    return html;
+  }
+
+  function visibleStudyLinks() {
+    var mkid = myMokjangId();
+    return S.study_links.filter(function (l) {
+      return !l.mokjang_id || (mkid && l.mokjang_id === mkid);
+    }).sort(byCreatedDesc);
+  }
+
+  function studyLinkCard(l) {
+    var sub = l.schedule_note || (l.url ? '등록된 링크를 눌러 바로 열 수 있어요' : '링크 등록 전');
+    var scopeChip = l.mokjang_id ? '<span class="chip-soft">🏡 우리 ' + grpEsc() + '</span>' : '<span class="chip-soft">⛪ ' + esc(communityName() || '공동체 전체') + '</span>';
+    var inner = '<span class="link-ico" aria-hidden="true">📺</span>' +
+      '<span class="link-main">' +
+        '<span class="link-title">' + esc(l.title) + '</span>' +
+        '<span class="link-sub">' + esc(sub) + '</span>' +
+        '<span class="log-tags">' + scopeChip + (l.is_sample ? '<span class="sample-chip">예시</span>' : '') + '</span>' +
+      '</span>' +
+      '<span class="link-go">' + (l.url ? '열기 ↗' : '준비 중') + '</span>';
+    var card = l.url
+      ? '<a class="link-card' + (l.is_sample ? ' is-sample' : '') + '" href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + inner + '</a>'
+      : '<div class="link-card' + (l.is_sample ? ' is-sample' : '') + '">' + inner + '</div>';
+    return '<div class="link-row">' + card +
+      '<button type="button" class="icon-del" aria-label="삭제" data-action="del" data-collection="study_links" data-id="' + esc(l.id) + '">✕</button></div>';
+  }
+
+  function wordLive() {
+    var mk = myMokjang();
+    var links = visibleStudyLinks();
+    var html = '<section class="card info-card">' +
+      '<h3>📺 유튜브 라이브 · 실시간 필사 방송</h3>' +
+      '<p>교회 유튜브 생중계나 실시간 필사 나눔 방송 링크를 이곳에 모아 둘 수 있어요. 앱이 직접 방송을 하지 않고 <b>유튜브 링크만 안내</b>해서 서버 비용이 들지 않습니다.</p>' +
+    '</section>';
+    html += '<div class="btn-row">' +
+      '<button type="button" class="btn btn-primary" data-action="open-sheet" data-sheet="study_link" data-scope="church">＋ 교회 라이브 링크 추가</button>' +
+      (mk ? '<button type="button" class="btn btn-secondary" data-action="open-sheet" data-sheet="study_link" data-scope="mokjang">＋ 우리 ' + grpEsc() + ' 모임 링크</button>' : '') +
+    '</div>';
+    html += '<h3 class="list-title">등록된 라이브 · 모임 링크 <small>' + links.length + '개</small></h3>';
+    html += links.length ? '<div class="link-list">' + links.map(studyLinkCard).join('') + '</div>'
+      : emptyBox('📺', '아직 등록된 링크가 없어요', '유튜브 라이브 주소를 붙여넣어 추가해 보세요.');
+    return html;
+  }
+
+  /* ---------- 기도 (Prayer Timer & Requests) ---------- */
+
+  function amensOf(pid) { return S.prayer_amens.filter(function (a) { return a.prayer_id === pid; }); }
+  function didAmen(pid) { return S.prayer_amens.some(function (a) { return a.prayer_id === pid && a.user_id === myId(); }); }
+  function repliesOf(pid) { return S.prayer_replies.filter(function (r) { return r.prayer_id === pid; }).sort(byCreatedAsc); }
+
+  /* ── Phase 2: 기도 응답 · 공감(저도 그랬어요) · 함께 기도 중 ── */
+
+  function findPrayer(pid) {
+    var arr = S.prayer_requests || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === pid) return arr[i]; }
+    return null;
+  }
+
+  function isMyPrayer(p) {
+    return !!p && ((p.user_id === myId()) || (p.visibility === 'private' && APP_CONFIG.storage.driver === 'local'));
+  }
+
+  function empathyOf(pid) { return (S.prayer_empathy || []).filter(function (e) { return e.prayer_id === pid; }); }
+  function didEmpathy(pid) { return empathyOf(pid).some(function (e) { return e.user_id === myId(); }); }
+
+  // 응답으로 기록한 기도만 응답 날짜 순으로 (원래 공개 범위 visibility 는 그대로 유지)
+  function answeredPrayers() {
+    return (S.prayer_requests || []).filter(function (p) { return p.is_answered && p.answered_at; }).sort(function (a, b) {
+      var ka = a.answered_at || '', kb = b.answered_at || '';
+      if (ka !== kb) return kb.localeCompare(ka);
+      return byCreatedDesc(a, b);
+    });
+  }
+
+  // 기도 제목을 처음 올린 날부터 응답 날짜까지 기다린 날수 (추가 컬럼 없이 계산)
+  function waitedDays(p) {
+    if (!p || !p.is_answered || !p.answered_at) return 0;
+    if (!p.created_at) return 0;
+    var d = new Date(p.created_at);
+    if (isNaN(d.getTime())) return 0;
+    return daysBetween(ymd(d), p.answered_at);
+  }
+
+  function waitedText(p) {
+    if (!p || !p.is_answered || !p.answered_at) return '';
+    var n = waitedDays(p);
+    return n <= 0 ? '당일 응답' : (n + '일 기다림');
+  }
+
+  function answerBox(p, mine) {
+    if (!p.is_answered) return '';
+    var wt = waitedText(p);
+    return '<div class="answer-box">' +
+      '<div class="answer-head"><span class="answer-badge">✨ 응답 · ' + esc(fmtDot(p.answered_at || '')) + '</span>' +
+        (wt ? '<span class="wait-chip" title="기도 제목을 올린 날부터 응답 날짜까지">🕊️ ' + esc(wt) + '</span>' : '') +
+      '</div>' +
+      (p.answered_note ? '<p class="answer-note">' + esc(p.answered_note) + '</p>' : '') +
+      (mine ? '<div class="answer-actions">' +
+        '<button type="button" class="mini-btn" data-action="open-sheet" data-sheet="answered" data-id="' + esc(p.id) + '">✎ 고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="answer-cancel" data-id="' + esc(p.id) + '">응답 취소</button>' +
+      '</div>' : '') +
+    '</div>';
+  }
+
+  function prayerTogetherCard() {
+    var on = !!Prefs.data.together_on;
+    var timeTxt = String(Prefs.data.together_time || '').trim() || '밤 9시 5분 기도';
+    var cnt = 2 + (on ? 1 : 0); // 데모: 함께 기도하는 예시 식구 2명 + (참여 중이면) 나
+    return '<section class="card together-card' + (on ? ' is-on' : '') + '" id="together-card">' +
+      '<div class="together-top"><span class="badge badge-sky">🕊️ 지금 함께 기도 중</span>' +
+        '<button type="button" class="mini-btn" data-action="open-sheet" data-sheet="together">✎ 약속 시간</button></div>' +
+      '<p class="together-time">우리 모임 약속 시간 · <strong>' + esc(timeTxt) + '</strong></p>' +
+      '<div class="together-count" id="together-count">지금 <strong>' + cnt + '명</strong>이 함께 기도 중이에요</div>' +
+      '<button type="button" class="btn ' + (on ? 'btn-gold' : 'btn-primary') + ' btn-block" id="btn-together" data-action="together-toggle" aria-pressed="' + (on ? 'true' : 'false') + '">' + (on ? '🙌 지금 함께 기도 중이에요 (잠시 쉬기)' : '지금 기도 참여하기') + '</button>' +
+      '<p class="muted-small">🤝 ' + (on ? '지금 이 시간, 함께 기도하는 마음으로 이어져 있어요.' : '약속 시간에 함께 마음을 모아요. 준비되면 눌러 주세요.') + ' 지금은 이 기기에만 기록되는 데모라 참여 인원은 예시 숫자예요 — Supabase 연결 후 실제 인원이 보여요.</p>' +
+    '</section>';
+  }
+
+  function toggleTogether() {
+    Prefs.data.together_on = !Prefs.data.together_on;
+    Prefs.save();
+    render();
+    toast(Prefs.data.together_on ? '🕊️ 지금 함께 기도 중이에요.' : '함께 기도 자리에서 잠시 쉬어요. 언제든 다시 함께해요.');
+  }
+
+  function prayersForScope(scope) {
+    var mkid = myMokjangId();
+    return S.prayer_requests.filter(function (p) {
+      if (scope === 'private') return p.visibility === 'private';
+      if (scope === 'mokjang') return p.visibility === 'mokjang' && p.mokjang_id && p.mokjang_id === mkid;
+      return p.visibility === 'public';
+    }).sort(byCreatedDesc);
+  }
+
+  function scopeHelp(scope) {
+    var txt = scope === 'private'
+      ? '<b>나만 보기</b> — 이 기기에만 저장되고 다른 사람은 볼 수 없어요. 마음 깊이 담아 두고 싶은 기도 제목을 적어 두세요.'
+      : scope === 'mokjang'
+        ? '<b>우리 ' + grpEsc() + '</b> — 같은 ' + grpEsc() + ' 식구들끼리만 함께 보는 비밀방이에요. 서로의 기도 제목을 보고 ‘아멘’으로 함께 기도해요.'
+        : '<b>함께 기도</b> — ' + esc(communityName() || '공동체') + ' 식구 누구나 볼 수 있는 공개 기도 제목이에요. 모두가 함께 기도할 수 있어요.';
+    var out = '<div class="scope-help"><span>' + txt + '</span></div>';
+    if (scope !== 'private') {
+      out += '<p class="muted-small">🧪 지금은 데모 모드예요. 이 기기 밖으로 나누는 실시간 공유는 무료 DB(Supabase) 연결 후 켜집니다.</p>';
+    }
+    return out;
+  }
+
+  function segBtn(scope, label) {
+    var act = ui.prayerScope === scope;
+    return '<button type="button" role="tab" aria-selected="' + (act ? 'true' : 'false') + '" class="seg-btn' + (act ? ' is-active' : '') + '" data-action="prayer-scope" data-scope="' + scope + '">' + label + '</button>';
+  }
+
+  function presetBtn(min) {
+    return '<button type="button" class="preset" data-action="timer-preset" data-min="' + min + '">' + min + '분</button>';
+  }
+
+  function prayerTimerCard() {
+    return '<section class="card timer-card">' +
+      '<div class="timer-top"><span class="badge badge-sky">🙏 매일 기도 타이머</span><span class="timer-state" id="timer-state">준비됨</span></div>' +
+      '<div class="timer-face">' +
+        '<div class="timer-time" id="timer-display">' + fmtClock(elapsedSec()) + '</div>' +
+        '<div class="timer-target" id="timer-target"></div>' +
+        '<div class="timer-bar"><div class="timer-bar-fill" id="timer-bar-fill"></div></div>' +
+      '</div>' +
+      '<div class="preset-row" role="group" aria-label="기도 시간 선택">' + presetBtn(5) + presetBtn(10) + presetBtn(20) + presetBtn(30) +
+        '<button type="button" class="preset" data-action="timer-preset" data-min="0">자유</button>' +
+      '</div>' +
+      '<div class="timer-controls">' +
+        '<button type="button" class="btn btn-primary" id="timer-toggle-btn" data-action="timer-toggle">▶ 기도 시작</button>' +
+        '<button type="button" class="btn btn-ghost" id="timer-save-btn" data-action="timer-save" disabled>저장</button>' +
+        '<button type="button" class="btn btn-ghost" data-action="timer-reset">초기화</button>' +
+      '</div>' +
+      '<p class="form-help">시작을 누르고 기도한 뒤 <b>저장</b>을 누르면 오늘 기도 시간에 더해져요. 화면을 꺼도 시간은 흘러갑니다.</p>' +
+    '</section>';
+  }
+
+  function prayerStatsCard() {
+    var days = last7Days();
+    var map = {};
+    S.prayer_sessions.forEach(function (s) { map[s.session_date] = (map[s.session_date] || 0) + (Number(s.seconds) || 0); });
+    var vals = days.map(function (d) { return { date: d, sec: map[d] || 0 }; });
+    var max = Math.max.apply(null, vals.map(function (v) { return v.sec; })) || 1;
+    var t = today();
+    var wkStart = ymd(startOfWeek(new Date()));
+    var totalSec = S.prayer_sessions.reduce(function (a, s) { return a + (Number(s.seconds) || 0); }, 0);
+    var weekSec = S.prayer_sessions.filter(function (s) { return s.session_date >= wkStart && s.session_date <= t; }).reduce(function (a, s) { return a + (Number(s.seconds) || 0); }, 0);
+
+    var bars = vals.map(function (v) {
+      var h = v.sec > 0 ? Math.max(8, Math.round(v.sec / max * 100)) : 0;
+      var isToday = v.date === t;
+      var d = parseYmd(v.date);
+      var lbl = isToday ? '오늘' : WD[d.getDay()];
+      var mv = v.sec > 0 ? (minutesNum(v.sec) > 0 ? String(minutesNum(v.sec)) : '&lt;1') : '';
+      return '<div class="bar-col' + (isToday ? ' is-today' : '') + '">' +
+        '<span class="bar-val">' + mv + '</span>' +
+        '<div class="bar" title="' + esc(fmtDateKo(v.date)) + ' ' + esc(fmtMinutes(v.sec)) + '">' + (v.sec > 0 ? '<div class="bar-fill" style="height:' + h + '%"></div>' : '') + '</div>' +
+        '<span class="bar-label">' + lbl + '</span>' +
+      '</div>';
+    }).join('');
+
+    return '<section class="card stats-card">' +
+      '<div class="stat-row">' +
+        '<div><strong>' + esc(fmtMinutes(map[t] || 0)) + '</strong><span>오늘</span></div>' +
+        '<div><strong>' + esc(fmtMinutes(weekSec)) + '</strong><span>이번 주</span></div>' +
+        '<div><strong>' + esc(fmtMinutes(totalSec)) + '</strong><span>전체</span></div>' +
+      '</div>' +
+      '<div class="bars" aria-label="최근 7일 기도 시간">' + bars + '</div>' +
+    '</section>';
+  }
+
+  function prayerCard(p) {
+    var isPrivate = p.visibility === 'private';
+    var mine = isMyPrayer(p);
+    var amens = amensOf(p.id);
+    var did = didAmen(p.id);
+    var emps = empathyOf(p.id);
+    var didEmp = didEmpathy(p.id);
+    var replies = repliesOf(p.id);
+    var open = !!ui.openReplies[p.id];
+    var scChip = scopeChip(p.visibility);
+    var vLink = verseLinkHtml(verseLinkFromRef(p.verse_ref));
+    var answerBtn = (mine && !p.is_answered)
+      ? '<button type="button" class="answer-btn" data-action="open-sheet" data-sheet="answered" data-id="' + esc(p.id) + '">✨ 응답됐어요!</button>'
+      : '';
+
+    var head = '<header class="prayer-head"><div class="prayer-tags">' +
+      '<span class="chip-soft">' + scChip + '</span>' +
+      (p.visibility === 'private' ? '' : '') +
+      (p.is_sample ? '<span class="sample-chip">예시</span>' : '') +
+      (mine && !isPrivate ? '<span class="mine-chip">내 글</span>' : '') +
+      (p.is_answered ? '<span class="answered-chip">✨ 응답</span>' : '') +
+      '</div>' +
+      (mine ? '<button type="button" class="icon-del" aria-label="기도 제목 삭제" data-action="del" data-collection="prayer_requests" data-id="' + esc(p.id) + '">✕</button>' : '') +
+      '</header>';
+
+    var body = (p.title ? '<h3 class="prayer-title">' + esc(p.title) + '</h3>' : '') +
+      (vLink ? '<p class="prayer-verse">📖 붙든 말씀 ' + esc(p.verse_ref) + ' ' + vLink + '</p>' : '') +
+      '<p class="prayer-body">' + esc(p.body) + '</p>' +
+      '<footer class="prayer-foot"><span>' + esc(isPrivate ? '나' : (p.author_name || '익명의 성도')) + '</span><span>' + esc(relTime(p.created_at)) + '</span></footer>';
+
+    var tail = '';
+    if (isPrivate) {
+      tail = answerBox(p, mine) +
+        '<div class="private-note"><span aria-hidden="true">🔒</span><span>나만 보기 — 이 기기에만 저장돼요. 다른 사람에게는 보이지 않아요.</span></div>' +
+        (answerBtn ? '<div class="prayer-actions">' + answerBtn + '</div>' : '');
+    } else {
+      tail = answerBox(p, mine) +
+        '<div class="prayer-actions">' +
+        '<button type="button" class="amen-btn' + (did ? ' is-on' : '') + '" data-action="amen" data-id="' + esc(p.id) + '" aria-pressed="' + (did ? 'true' : 'false') + '">🙏 아멘 · 함께 기도했어요 <span class="amen-count">' + amens.length + '</span></button>' +
+        '<button type="button" class="empathy-btn' + (didEmp ? ' is-on' : '') + '" data-action="empathy" data-id="' + esc(p.id) + '" aria-pressed="' + (didEmp ? 'true' : 'false') + '">🤍 저도 그랬어요 · 같이 기도해요 <span class="empathy-count">' + emps.length + '</span></button>' +
+        '<button type="button" class="reply-toggle" data-action="toggle-replies" data-id="' + esc(p.id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">💬 위로 한마디' + (replies.length ? ' ' + replies.length : '') + '</button>' +
+        answerBtn +
+        (!mine ? '<button type="button" class="enc-btn" data-action="encourage" data-to-user="' + esc(p.user_id || '') + '" data-to-name="' + esc(p.author_name || '성도') + '">🤍 응원 쪽지</button>' : '') +
+      '</div>';
+      if (replies.length || open) {
+        var rHtml = replies.map(function (r) {
+          return '<div class="reply">' +
+            '<div class="reply-who">' + esc(r.author_name || '익명') + ' · ' + esc(relTime(r.created_at)) + (r.is_sample ? ' <span class="sample-chip">예시</span>' : '') + '</div>' +
+            '<div class="reply-body">' + esc(r.body) + '</div>' +
+          '</div>';
+        }).join('');
+        var rForm = open
+          ? '<form class="reply-form" data-form="reply" data-id="' + esc(p.id) + '">' +
+              '<input type="text" name="body" maxlength="160" placeholder="짧은 위로 한마디를 남겨 주세요" autocomplete="off" aria-label="위로 한마디">' +
+              '<button type="submit" class="btn btn-primary btn-small">등록</button>' +
+            '</form>'
+          : '';
+        tail += '<div class="replies">' + rHtml + rForm + '</div>';
+      }
+    }
+
+    return '<article class="card prayer-card' + (p.is_sample ? ' is-sample' : '') + (p.is_answered ? ' is-answered' : '') + '">' + head + body + tail + '</article>';
+  }
+
+  function viewPrayer() {
+    var html = prayerTimerCard() + prayerTogetherCard() + prayerStatsCard();
+    html += '<div class="segmented is-four" role="tablist" aria-label="기도 제목 공개 범위">' +
+      segBtn('private', '🔒 나만 보기') + segBtn('mokjang', '🏡 우리 ' + grpEsc()) + segBtn('public', '🌏 함께 기도') + segBtn('answered', '✨ 응답 보관함') +
+    '</div>';
+
+    if (ui.prayerScope === 'answered') {
+      var got = answeredPrayers();
+      html += '<div class="scope-help"><span><b>✨ 기도 응답 보관함</b> — <b>✨ 응답됐어요!</b>로 기록한 기도 제목만 응답 날짜 순으로 모았어요. 원래 공개 범위(🔒 나만 / 🏡 우리 ' + grpEsc() + ' / 🌏 함께 기도)를 그대로 지켜요.</span></div>';
+      html += '<h3 class="list-title">✨ 기도 응답 보관함 <small>' + got.length + '건</small></h3>';
+      if (!got.length) {
+        html += emptyBox('✨', '아직 응답으로 기록한 기도 제목이 없어요', '기도가 응답되면 ✨ 응답됐어요!로 남겨 보세요. 기다린 날만큼의 감사도 함께 쌓여요.');
+      } else {
+        html += '<div class="prayer-list">' + got.map(prayerCard).join('') + '</div>';
+      }
+      return html;
+    }
+
+    html += scopeHelp(ui.prayerScope);
+    html += '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="prayer" data-scope="' + ui.prayerScope + '">＋ 기도 제목 올리기</button>';
+
+    var list = prayersForScope(ui.prayerScope);
+    var title = ui.prayerScope === 'private' ? '🔒 나만 보기' : (ui.prayerScope === 'mokjang' ? '🏡 우리 ' + grpEsc() + ' 기도 제목' : '🌏 함께 기도');
+    html += '<h3 class="list-title">' + title + ' <small>' + list.length + '개</small></h3>';
+
+    if (ui.prayerScope === 'mokjang' && !myMokjang()) {
+      html += emptyBox('🏡', '아직 ' + grp() + '에 참여하지 않았어요', grp() + '에 참여하면 우리 ' + grp() + ' 식구들과 기도 제목을 나눌 수 있어요.');
+      html += '<button type="button" class="btn btn-secondary btn-block" data-action="open-sheet" data-sheet="join">초대코드로 참여하기 (데모: ' + esc(APP_CONFIG.demoInviteCode) + ')</button>';
+    } else if (!list.length) {
+      html += emptyBox('🙏', '아직 기도 제목이 없어요', '기도 제목을 올리면 이곳에 모여요.');
+    } else {
+      html += '<div class="prayer-list">' + list.map(prayerCard).join('') + '</div>';
+    }
+    return html;
+  }
+
+  /* ---------- 목장 (House-Church Secret Rooms) ---------- */
+
+  function demoMokjangName() {
+    var m = S.mokjangs.filter(function (x) { return x.id === APP_CONFIG.demoMokjangId; })[0];
+    return m ? m.name : '데모 방';
+  }
+
+  function mokjangIntro() {
+    var g = grp();
+    var html = '';
+    if (!community()) {
+      html += '<section class="card mj-hero">' +
+        '<span class="mj-hero-emoji" aria-hidden="true">⛪</span>' +
+        '<h2>우리 교회 · 공동체를 먼저 알려 주세요</h2>' +
+        '<p>우리 교회(공동체) 이름을 정하면 앱 전체에 그 이름이 보이고, ' + esc(g) + ' 초대코드도 여기서 만들 수 있어요.</p>' +
+        '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="community" data-mode="setup">⛪ 우리 교회 · 공동체 설정하기</button>' +
+        '<button type="button" class="btn btn-ghost btn-block" data-action="open-sheet" data-sheet="community" data-mode="join">초대코드로 이미 있는 공동체에 참여</button>' +
+      '</section>';
+    }
+    html += '<section class="card mj-hero">' +
+      '<span class="mj-hero-emoji" aria-hidden="true">🏡</span>' +
+      '<h2>우리 ' + esc(g) + '</h2>' +
+      '<p>' + esc(g) + josa(g, 'eun') + ' 함께 모여 말씀을 나누고, 서로의 형편을 위해 기도하는 작은 공동체예요. ' + esc(grpEul()) + ' 새로 만들거나 초대코드로 참여해 보세요.</p>' +
+      '<div class="banner-demo" style="text-align:left"><span aria-hidden="true">🧪</span><span>지금은 <strong>' + esc(APP_CONFIG.phaseLabel) + ' 데모 모드</strong>예요. 데모 초대코드 <code>' + esc(APP_CONFIG.demoInviteCode) + '</code> 로 예시 공동체의 ‘' + esc(demoMokjangName()) + '’에 참여해 볼 수 있어요.</span></div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="join">초대코드로 참여하기</button>' +
+      '<button type="button" class="btn btn-secondary btn-block" data-action="open-sheet" data-sheet="create_mokjang">새 ' + esc(g) + ' 만들기</button>' +
+    '</section>';
+    return html;
+  }
+
+  function mokjangPrayers(mk) {
+    var list = S.prayer_requests.filter(function (p) { return p.visibility === 'mokjang' && p.mokjang_id === mk.id; }).sort(byCreatedDesc);
+    var g = grpEsc();
+    var html = '<div class="btn-row"><button type="button" class="btn btn-primary" data-action="open-sheet" data-sheet="prayer" data-scope="mokjang">＋ ' + g + ' 기도 제목 올리기</button></div>';
+    html += list.length ? '<div class="prayer-list">' + list.map(prayerCard).join('') + '</div>'
+      : emptyBox('🙏', '아직 ' + g + ' 기도 제목이 없어요', '우리 ' + g + '의 첫 기도 제목을 올려 보세요.');
+    return html;
+  }
+
+  function mokjangFeed(mk) {
+    var list = S.transcription_logs.filter(function (l) { return l.share_to_mokjang && l.mokjang_id === mk.id; }).sort(byCreatedDesc);
+    var html = '<div class="btn-row"><button type="button" class="btn btn-primary" data-action="open-sheet" data-sheet="transcription" data-share="1">＋ 내 필사 나누기</button></div>';
+    html += list.length ? '<div class="log-list">' + list.map(function (l) { return transcriptionCard(l, true); }).join('') + '</div>'
+      : emptyBox('📖', '아직 나눔이 없어요', '필사한 말씀을 ' + grpEsc() + ' 식구들과 나눠 보세요.');
+    return html;
+  }
+
+  function mokjangLinks(mk) {
+    var list = S.study_links.filter(function (l) { return l.mokjang_id && l.mokjang_id === mk.id; }).sort(byCreatedDesc);
+    var g = grpEsc();
+    var html = '<div class="btn-row"><button type="button" class="btn btn-primary" data-action="open-sheet" data-sheet="study_link" data-scope="mokjang">＋ ' + g + ' 라이브·모임 링크 추가</button></div>';
+    html += list.length ? '<div class="link-list">' + list.map(studyLinkCard).join('') + '</div>'
+      : emptyBox('📺', '등록된 모임 링크가 없어요', g + ' 모임을 유튜브 라이브로 함께할 때 링크를 등록해 보세요.');
+    return html;
+  }
+
+  function mokjangMembers(mk) {
+    var mems = S.mokjang_members.filter(function (m) { return m.mokjang_id === mk.id; }).sort(function (a, b) {
+      return (b.role === 'leader' ? 1 : 0) - (a.role === 'leader' ? 1 : 0);
+    });
+    var memberWord = grpMember();
+    var rows = mems.map(function (m) {
+      var nm = m.display_name || '성도';
+      var isMe = m.user_id === myId();
+      return '<div class="member-row">' +
+        '<span class="avatar" aria-hidden="true">' + esc(nm.slice(0, 1)) + '</span>' +
+        '<span class="member-name">' + esc(nm) + (isMe ? ' <span class="mine-chip">나</span>' : '') + '</span>' +
+        '<span class="member-side">' +
+          (m.role === 'leader' ? '<span class="badge badge-gold">' + esc(grpLeaderWord()) + '</span>' : '<span class="chip-soft">' + esc(memberWord) + '</span>') +
+          (!isMe ? '<button type="button" class="enc-btn" data-action="encourage" data-to-user="' + esc(m.user_id || '') + '" data-to-name="' + esc(nm) + '" data-mokjang="' + esc(mk.id) + '" aria-label="' + esc(nm) + '님께 응원 쪽지 보내기">🤍 오늘 기도했어요</button>' : '') +
+        '</span>' +
+      '</div>';
+    }).join('');
+    return '<section class="card">' +
+      '<h3 class="list-title" style="margin:0 0 4px">👥 함께하는 ' + esc(memberWord) + ' <small>' + mems.length + '명</small></h3>' +
+      '<p class="muted-small" style="margin:0 0 6px">🤍 ‘오늘 기도했어요’를 누르면 그분께 몰래 응원 쪽지가 조용히 전해져요.</p>' +
+      (rows || emptyBox('👥', '아직 ' + esc(memberWord) + josa(memberWord, 'i') + ' 없어요', '초대코드를 알려 주면 식구들이 들어올 수 있어요.')) +
+      '<p class="muted-small" style="margin-top:8px">데모 모드에서는 이 기기에서 함께하는 사람만 보여요. 실제 ' + esc(memberWord) + ' 목록은 Supabase 연결 후 서버에서 불러옵니다.</p>' +
+    '</section>';
+  }
+
+  // 몰래 응원 쪽지함 — 받은 쪽지와 보낸 쪽지를 모아 봅니다 (기본 비공개)
+  function mokjangNotes(mk) {
+    var all = S.encouragement_notes || [];
+    var recv = all.filter(function (n) { return n.to_user_id === myId(); }).sort(byCreatedDesc);
+    var sent = all.filter(function (n) { return n.from_user_id === myId(); }).sort(byCreatedDesc);
+
+    function card(n, isSent) {
+      var who = isSent ? (n.to_name || '성도') : (n.from_name || '성도');
+      var head = isSent
+        ? '→ ' + esc(who) + '님께 보낸 쪽지'
+        : '← ' + esc(who) + ' 님이 보내 주셨어요';
+      return '<div class="enc-item' + (n.is_sample ? ' is-sample' : '') + '">' +
+        '<span class="enc-ava" aria-hidden="true">' + esc(String(who).slice(0, 1)) + '</span>' +
+        '<div class="enc-main">' +
+          '<div class="enc-who">' + head + ' · ' + esc(relTime(n.created_at)) + (n.is_sample ? ' <span class="sample-chip">예시</span>' : '') + '</div>' +
+          '<div class="enc-body">' + esc(n.body) + '</div>' +
+        '</div>' +
+        (isSent ? '<button type="button" class="icon-del" aria-label="이 쪽지 삭제" data-action="del" data-collection="encouragement_notes" data-id="' + esc(n.id) + '">✕</button>' : '') +
+      '</div>';
+    }
+
+    var html = '<div class="btn-row"><button type="button" class="btn btn-secondary" data-action="mokjang-sub" data-sub="members">👥 ' + grpEsc() + ' 식구 보기 · 응원 쪽지 보내기</button></div>';
+    html += '<section class="card enc-card">' +
+      '<h3 class="list-title" style="margin:0 0 2px">💌 받은 응원 쪽지 <small>' + recv.length + '장</small></h3>' +
+      (recv.length ? recv.map(function (n) { return card(n, false); }).join('')
+        : '<p class="muted-small">아직 받은 응원 쪽지가 없어요. ‘우리 ' + grpEsc() + '’ 식구들이 오늘 기도 중에 생각나면 이곳에 조용히 닿아요.</p>') +
+    '</section>';
+    html += '<section class="card enc-card">' +
+      '<h3 class="list-title" style="margin:0 0 2px">📮 내가 보낸 응원 쪽지 <small>' + sent.length + '장</small></h3>' +
+      (sent.length ? sent.map(function (n) { return card(n, true); }).join('')
+        : '<p class="muted-small">아직 보낸 응원 쪽지가 없어요. ‘👥 ' + grpEsc() + ' 식구’나 기도 제목 카드에서 🤍 응원 쪽지를 한 번 눌러 보세요.</p>') +
+    '</section>';
+    html += '<p class="muted-small">🤫 응원 쪽지는 보낸 사람과 받은 사람만 조용히 보는 ‘몰래 응원’이에요. 지금은 이 기기에만 저장되고, Supabase 연결 후 서로의 쪽지함에 전해져요.</p>';
+    return html;
+  }
+
+  async function sendEncouragement(toUserId, toName, mokjangId) {
+    var who = String(toName || '').trim() || '성도';
+    if (toUserId && toUserId === myId()) return;
+    var body = who + '님, 오늘 기도 중에 생각나서 기도했어요 🤍';
+    await dbAdd('encouragement_notes', {
+      id: uid('en'), community_id: (S.profile.community_id || null), mokjang_id: mokjangId || null,
+      from_user_id: myId(), from_name: myName(), to_user_id: toUserId || null, to_name: who,
+      body: body, is_sample: false, created_at: new Date().toISOString()
+    });
+    render();
+    toast('🤍 ' + who + '님께 응원 쪽지를 남겼어요.');
+  }
+
+  function viewMokjang() {
+    var mk = myMokjang();
+    if (!mk) return mokjangIntro();
+    var g = grpEsc();
+    var memberWord = grpMember();
+
+    var html = '<section class="card mj-card">' +
+      '<div class="mj-top"><span class="badge badge-gold">🏡 나의 ' + g + '</span>' + (mk.is_demo ? '<span class="sample-chip">데모</span>' : '') + '</div>' +
+      '<h2 class="mj-name">' + esc(mk.name) + '</h2>' +
+      (mk.description ? '<p class="mj-desc">' + esc(mk.description) + '</p>' : '') +
+      '<div class="invite-row">' +
+        '<div><span>초대코드</span><strong class="invite-code">' + esc(mk.invite_code) + '</strong></div>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="copy-invite" data-code="' + esc(mk.invite_code) + '">복사</button>' +
+      '</div>' +
+      '<div class="mj-actions">' +
+        '<button type="button" class="btn btn-ghost btn-small" data-action="open-sheet" data-sheet="join">초대코드로 참여</button>' +
+        '<button type="button" class="btn btn-ghost btn-small" data-action="open-sheet" data-sheet="create_mokjang">새 ' + g + ' 만들기</button>' +
+        '<button type="button" class="btn btn-ghost btn-small" data-action="leave-mokjang">' + g + ' 나가기</button>' +
+      '</div>' +
+    '</section>';
+
+    html += '<div class="banner-demo"><span aria-hidden="true">🧪</span><span>실제 ' + esc(memberWord) + '끼리 실시간으로 주고받는 공유는 무료 DB(Supabase) 연결 후 켜집니다. 지금은 이 기기에만 저장되는 <strong>데모 모드</strong>예요.</span></div>';
+
+    html += chipRow([
+      { key: 'prayers', label: '🙏 ' + g + ' 기도' },
+      { key: 'feed', label: '📖 말씀·필사 나눔' },
+      { key: 'links', label: '📺 라이브·모임' },
+      { key: 'members', label: '👥 ' + esc(memberWord) },
+      { key: 'notes', label: '💌 응원 쪽지' }
+    ], ui.mokjangSub, 'mokjang-sub', 'sub');
+
+    if (ui.mokjangSub === 'prayers') html += mokjangPrayers(mk);
+    else if (ui.mokjangSub === 'feed') html += mokjangFeed(mk);
+    else if (ui.mokjangSub === 'links') html += mokjangLinks(mk);
+    else if (ui.mokjangSub === 'notes') html += mokjangNotes(mk);
+    else html += mokjangMembers(mk);
+
+    return html;
+  }
+
+  /* ---------- 선교·찬양 (Missions & Worship) ---------- */
+
+  function viewMission() {
+    var chips = chipRow([
+      { key: 'mission', label: '🌍 선교 소식' },
+      { key: 'worship', label: '🎵 찬양 · 힐링보이스' }
+    ], ui.missionSub, 'mission-sub', 'sub');
+    return chips + (ui.missionSub === 'mission' ? missionView() : worshipView());
+  }
+
+  function missionCard(m) {
+    var prayers = S.mission_prayers.filter(function (x) { return x.mission_id === m.id; });
+    var did = prayers.some(function (x) { return x.user_id === myId(); });
+    return '<article class="card mission-card' + (m.is_sample ? ' is-sample' : '') + '">' +
+      '<div class="mission-head">' +
+        (m.field_name ? '<span class="chip-soft">🌍 ' + esc(m.field_name) + '</span>' : '') +
+        (m.is_sample ? '<span class="sample-chip">예시</span>' : '') +
+      '</div>' +
+      '<h3 class="mission-title">' + esc(m.title) + '</h3>' +
+      '<p class="mission-body">' + esc(m.body) + '</p>' +
+      '<div class="mission-foot">' + (m.missionary_name ? esc(m.missionary_name) + ' · ' : '') + (m.update_date ? esc(fmtDateKo(m.update_date)) + ' 소식' : '') + '</div>' +
+      '<div class="mission-actions">' +
+        '<button type="button" class="amen-btn is-gold' + (did ? ' is-on' : '') + '" data-action="mission-pray" data-id="' + esc(m.id) + '" aria-pressed="' + (did ? 'true' : 'false') + '">🙏 기도 후원하기 <span class="amen-count">' + prayers.length + '</span></button>' +
+        (m.official_url
+          ? '<a class="btn btn-secondary btn-small" href="' + esc(m.official_url) + '" target="_blank" rel="noopener noreferrer">공식 안내 페이지 열기 ↗</a>'
+          : '<span class="muted-small">공식 안내 링크는 아직 없어요</span>') +
+      '</div>' +
+      ((m.user_id === myId() || m.is_sample) ? '<div style="display:flex;justify-content:flex-end"><button type="button" class="mini-del" data-action="del" data-collection="mission_updates" data-id="' + esc(m.id) + '">✕ 삭제</button></div>' : '') +
+    '</article>';
+  }
+
+  function missionView() {
+    var list = S.mission_updates.slice().sort(function (a, b) {
+      var da = a.update_date || '', db2 = b.update_date || '';
+      if (da !== db2) return db2.localeCompare(da);
+      return byCreatedDesc(a, b);
+    });
+    var html = '<section class="safety-box">' +
+      '<strong>🛡️ 안전 안내</strong>' +
+      '<span>이 앱은 후원금을 받거나 <b>계좌번호를 저장하지 않아요</b>. 후원과 참여는 반드시 교회·선교단체의 <b>공식 안내 페이지</b>를 통해서만 해 주세요. ‘기도 후원하기’는 돈이 아니라 함께 기도하는 버튼이에요.</span>' +
+    '</section>';
+    html += '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="mission">＋ 선교 소식 올리기</button>';
+    html += list.length ? '<div class="prayer-list">' + list.map(missionCard).join('') + '</div>'
+      : emptyBox('🌍', '아직 선교 소식이 없어요', '공식 안내 페이지 링크와 함께 선교 소식을 올려 보세요.');
+    return html;
+  }
+
+  function catIcon(cat) {
+    return cat === '힐링보이스' ? '🎧' : (cat === '설교' ? '📖' : '🎵');
+  }
+
+  function worshipCard(l) {
+    var url = l.youtube_url || ('https://www.youtube.com/watch?v=' + l.youtube_id);
+    var thumb = 'https://i.ytimg.com/vi/' + esc(l.youtube_id) + '/hqdefault.jpg';
+    var canDel = (l.user_id === myId() || l.is_sample);
+    return '<article class="yt-card' + (l.is_sample ? ' is-sample' : '') + '">' +
+      '<a class="yt-link" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(l.title) + ' — 유튜브에서 보기">' +
+        '<div class="yt-thumb">' +
+          '<img src="' + thumb + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' +
+          '<span class="yt-badge">' + catIcon(l.category) + ' ' + esc(l.category || '찬양') + (l.is_sample ? ' · 예시' : '') + '</span>' +
+          '<span class="yt-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"></path></svg></span>' +
+        '</div>' +
+        '<div class="yt-info">' +
+          '<h3 class="yt-title">' + esc(l.title) + '</h3>' +
+          '<div class="yt-meta">' + (l.channel_name ? '<span>📺 ' + esc(l.channel_name) + '</span>' : '') + '<span>YouTube 공식 영상</span></div>' +
+          (l.note ? '<p class="yt-note">' + esc(l.note) + '</p>' : '') +
+        '</div>' +
+      '</a>' +
+      '<div class="yt-foot">' +
+        '<a class="go" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">▶ 유튜브에서 보기 ↗</a>' +
+        (canDel ? '<button type="button" class="mini-del" data-action="del" data-collection="worship_links" data-id="' + esc(l.id) + '">✕ 삭제</button>' : '') +
+      '</div>' +
+    '</article>';
+  }
+
+  function worshipView() {
+    var counts = { all: S.worship_links.length };
+    WORSHIP_CATS.forEach(function (c) { counts[c] = S.worship_links.filter(function (l) { return l.category === c; }).length; });
+    var filterItems = [{ key: 'all', label: '전체 ' + counts.all }].concat(WORSHIP_CATS.map(function (c) { return { key: c, label: c + ' ' + counts[c] }; }));
+    var chips = chipRow(filterItems, ui.worshipFilter, 'worship-filter', 'cat');
+
+    var list = S.worship_links.filter(function (l) { return ui.worshipFilter === 'all' || l.category === ui.worshipFilter; }).sort(byCreatedDesc);
+
+    var html = '<section class="card info-card">' +
+      '<h3>🎵 찬양 · 힐링보이스 나누기</h3>' +
+      '<p>유튜브 <b>공식 영상 링크</b>만 모아요. 음원 파일(MP3)을 직접 올리지 않으니 저작권 걱정이 없고, 썸네일을 누르면 유튜브로 넘어가 바로 재생돼요.</p>' +
+    '</section>';
+    html += chips;
+    html += '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="worship">＋ 유튜브 찬양 링크 나누기</button>';
+    html += list.length ? '<div class="worship-grid">' + list.map(worshipCard).join('') + '</div>'
+      : emptyBox('🎵', '아직 나눈 찬양이 없어요', '좋았던 유튜브 찬양 주소를 붙여넣어 함께 나눠 보세요.');
+    return html;
+  }
+
+  /* ===========================================================================
+     6. 바텀 시트(입력 폼)
+     =========================================================================== */
+
+  function sheetTitle(type) {
+    var g = grp();
+    if (type === 'bible') return '📖 오늘 읽은 말씀 기록';
+    if (type === 'transcription') return '✍️ 오늘의 필사 기록';
+    if (type === 'prayer') return '🙏 기도 제목 올리기';
+    if (type === 'join') return '🏡 초대코드로 ' + g + ' 참여';
+    if (type === 'create_mokjang') return '🏡 새 ' + g + ' 만들기';
+    if (type === 'study_link') return '📺 라이브 · 모임 링크 추가';
+    if (type === 'mission') return '🌍 선교 소식 올리기';
+    if (type === 'worship') return '🎵 유튜브 찬양 링크 나누기';
+    if (type === 'settings') return '⚙️ 내 정보 · 공동체 설정';
+    // ── Phase 2 ──
+    if (type === 'promise') return '📜 주님과의 약속 담기';
+    if (type === 'answered') return '✨ 응답됐어요!';
+    if (type === 'together') return '🕊️ 함께 기도하는 약속 시간';
+    if (type === 'community') {
+      if (ui.sheetCtx && ui.sheetCtx.mode === 'join') return '⛪ 공동체 초대코드로 참여';
+      return (ui.sheetCtx && ui.sheetCtx.welcome) ? '🙌 반가워요! 우리 교회 · 공동체를 알려 주세요' : '⛪ 우리 교회 · 공동체 설정';
+    }
+    return '입력';
+  }
+
+  function sheetSubmitLabel(type) {
+    if (type === 'bible') return '기록 저장';
+    if (type === 'transcription') return '필사 저장';
+    if (type === 'prayer') return '올리기';
+    if (type === 'join') return '참여하기';
+    if (type === 'create_mokjang') return grp() + ' 만들기';
+    if (type === 'study_link') return '추가하기';
+    if (type === 'mission') return '소식 올리기';
+    if (type === 'worship') return '나누기';
+    if (type === 'settings') return '저장';
+    if (type === 'promise') return '내 홈에 담기';
+    if (type === 'answered') return '응답 저장';
+    if (type === 'together') return '저장';
+    if (type === 'community') {
+      if (ui.sheetCtx && ui.sheetCtx.mode === 'join') return '참여하기';
+      return (ui.sheetCtx && ui.sheetCtx.welcome) ? '시작하기' : '저장';
+    }
+    return '저장';
+  }
+
+  function openSheet(type, ctx) {
+    ui.sheet = type;
+    ui.sheetCtx = ctx || {};
+    renderSheet();
+    document.body.style.overflow = 'hidden';
+    document.body.classList.add('has-sheet');
+    try {
+      if (window.matchMedia && window.matchMedia('(pointer: fine)').matches) {
+        var first = document.querySelector('#sheet-root input:not([type=hidden]):not([disabled]), #sheet-root select, #sheet-root textarea');
+        if (first) first.focus({ preventScroll: true });
+      }
+    } catch (e) { /* 초점 이동은 선택사항 */ }
+  }
+
+  function closeSheet() {
+    // 웰컴(첫 설정) 시트를 그냥 닫아도 다시 안 나오게
+    if (ui.sheet === 'community' && ui.sheetCtx && ui.sheetCtx.welcome) {
+      Prefs.data.welcome_done = true;
+      Prefs.save();
+    }
+    ui.sheet = null;
+    ui.sheetCtx = {};
+    renderSheet();
+    document.body.style.overflow = '';
+    document.body.classList.remove('has-sheet');
+  }
+
+  function renderSheet() {
+    var root = document.getElementById('sheet-root');
+    if (!root) return;
+    if (!ui.sheet) { root.innerHTML = ''; return; }
+    var type = ui.sheet;
+    if (type === 'album') { root.innerHTML = albumSheetHtml(); return; }
+    var isWelcome = (type === 'community' && ui.sheetCtx && ui.sheetCtx.welcome);
+    root.innerHTML = '<div class="sheet-backdrop" data-action="backdrop">' +
+      '<form class="sheet" data-form="' + type + '" novalidate>' +
+        '<div class="sheet-handle" aria-hidden="true"></div>' +
+        '<div class="sheet-head"><h2 class="sheet-title">' + esc(sheetTitle(type)) + '</h2>' +
+          '<button type="button" class="sheet-close" data-action="close-sheet" aria-label="닫기">✕</button></div>' +
+        '<div class="sheet-body">' + sheetFields(type, ui.sheetCtx || {}) + '<p class="form-error" id="sheet-error" role="alert"></p></div>' +
+        '<div class="sheet-foot">' +
+          '<button type="button" class="btn btn-ghost" data-action="close-sheet">' + (isWelcome ? '나중에 할게요' : '취소') + '</button>' +
+          '<button type="submit" class="btn btn-primary">' + esc(sheetSubmitLabel(type)) + '</button>' +
+        '</div>' +
+      '</form>' +
+    '</div>';
+  }
+
+  function radioChips(name, options, current) {
+    return '<div class="radio-chips" role="radiogroup">' + options.map(function (o) {
+      var on = (o === current);
+      return '<label class="radio-chip"><input type="radio" name="' + name + '" value="' + esc(o) + '"' + (on ? ' checked' : '') + '><span>' + esc(o) + '</span></label>';
+    }).join('') + '</div>';
+  }
+
+  function bookOptions() {
+    function opts(arr) {
+      return arr.map(function (b) { return '<option value="' + esc(b) + '">' + esc(b) + '</option>'; }).join('');
+    }
+    return '<optgroup label="구약 39권">' + opts(BIBLE_BOOKS.old) + '</optgroup>' +
+      '<optgroup label="신약 27권">' + opts(BIBLE_BOOKS.new) + '</optgroup>';
+  }
+
+  function sheetFields(type, ctx) {
+    // ── Phase 2 시트 ──
+    if (type === 'promise') return promiseFields(ctx || {});
+
+    if (type === 'answered') {
+      var prAns = findPrayer(ctx.id) || {};
+      var prTitle = prAns.title || prAns.body || '';
+      return '' +
+        '<p class="form-help">기도 제목: <b>' + esc(prTitle.slice(0, 60)) + '</b></p>' +
+        '<div class="form-row"><label class="form-label" for="f-ans-date">응답 날짜</label>' +
+          '<input class="form-input" id="f-ans-date" type="date" name="answered_at" value="' + esc(prAns.answered_at || today()) + '" max="' + today() + '">' +
+          '<p class="form-help">기도가 응답된 날짜를 골라 주세요. 기본은 오늘이에요.</p></div>' +
+        '<div class="form-row"><label class="form-label" for="f-ans-note">짧은 감사 한마디 <span class="opt">(선택 · 160자)</span></label>' +
+          '<textarea class="form-textarea" id="f-ans-note" name="answered_note" maxlength="160" placeholder="예) 기다리던 좋은 소식을 주셔서 감사합니다.">' + esc(prAns.answered_note || '') + '</textarea></div>' +
+        '<p class="form-help">🔒 응답 날짜와 감사 한마디도 <b>원래 기도 제목의 공개 범위 그대로</b> 보여요. ‘나만 보기’ 기도는 응답도 나만 봐요. 응답까지 며칠이 걸렸는지(N일 기다림)도 함께 보여 드려요.</p>';
+    }
+
+    if (type === 'together') {
+      return '' +
+        '<div class="form-row"><label class="form-label" for="f-tg-time">우리 모임 약속 시간</label>' +
+          '<input class="form-input" id="f-tg-time" type="text" name="together_time" maxlength="40" value="' + esc(Prefs.data.together_time || '밤 9시 5분 기도') + '" placeholder="예) 밤 9시 5분 기도"></div>' +
+        '<p class="form-help">예) ‘밤 9시 5분 기도’, ‘수요일 저녁 8시’. 우리 모임이 함께 기도하기로 정한 시간을 적어 두세요. 이 기기에만 저장돼요.</p>';
+    }
+
+    if (type === 'bible') {
+      return '' +
+        '<div class="form-row"><label class="form-label" for="f-log-date">날짜</label>' +
+          '<input class="form-input" id="f-log-date" type="date" name="log_date" value="' + today() + '" max="' + today() + '"></div>' +
+        '<div class="form-grid-2">' +
+          '<div class="form-row is-half"><label class="form-label" for="f-book">책</label>' +
+            '<select class="form-select" id="f-book" name="book">' + bookOptions() + '</select></div>' +
+          '<div class="form-row is-half"><label class="form-label" for="f-chapter">장</label>' +
+            '<input class="form-input" id="f-chapter" type="number" name="chapter" inputmode="numeric" min="1" max="200" step="1" placeholder="예: 23"></div>' +
+        '</div>' +
+        '<div class="form-row"><label class="form-label" for="f-verse">절 범위 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-verse" type="text" name="verse_range" maxlength="20" placeholder="예: 1-6절"></div>' +
+        '<label class="form-check"><input type="checkbox" name="completed" value="1" checked><span>오늘 분량 끝까지 읽었어요</span></label>' +
+        '<div class="form-row"><label class="form-label" for="f-reflection">마음에 남은 한 줄 <span class="opt">(선택)</span></label>' +
+          '<textarea class="form-textarea" id="f-reflection" name="reflection" maxlength="500" placeholder="오늘 읽은 말씀에서 마음에 남은 것을 자유롭게 적어 보세요."></textarea></div>' +
+        '<p class="form-help">성경 본문은 앱에 저장되지 않아요. 읽으신 책·장과 나만의 메모만 기록합니다.</p>';
+    }
+
+    if (type === 'transcription') {
+      var mk = myMokjang();
+      var shareChecked = (ctx.share === '1' || ctx.share === true) && !!mk;
+      return '' +
+        '<div class="form-row"><label class="form-label" for="f-tr-date">날짜</label>' +
+          '<input class="form-input" id="f-tr-date" type="date" name="log_date" value="' + today() + '" max="' + today() + '"></div>' +
+        '<div class="form-row"><label class="form-label" for="f-tr-ref">말씀 구절 (필수)</label>' +
+          '<input class="form-input" id="f-tr-ref" type="text" name="verse_ref" maxlength="40" placeholder="예) 시편 23:1" autocomplete="off"></div>' +
+        '<div class="form-row"><label class="form-label" for="f-tr-memo">필사 메모 · 소감 <span class="opt">(선택)</span></label>' +
+          '<textarea class="form-textarea" id="f-tr-memo" name="memo" maxlength="1000" placeholder="오늘 필사한 말씀과 마음에 남은 생각을 적어 보세요."></textarea></div>' +
+        '<div class="form-row"><span class="form-label">사진 첨부 <span class="opt">(선택)</span></span>' +
+          '<label class="file-btn">📷 필사 사진 고르기<input type="file" id="f-tr-photo" accept="image/*" name="photo"></label>' +
+          '<div class="photo-preview" id="photo-preview"><img alt="첨부한 사진 미리보기"></div>' +
+          '<p class="form-help">사진은 이 기기에서만 미리보기로 보여요. 실제 사진 보관·공유는 Phase 2(Supabase 연결)에서 켜집니다 — 지금은 파일 이름만 기록돼요.</p></div>' +
+        (mk
+          ? '<label class="form-check"><input type="checkbox" name="share" value="1"' + (shareChecked ? ' checked' : '') + '><span>우리 ' + grpEsc() + ' 나눔 피드에 함께 나누기</span></label>'
+          : '<label class="form-check is-off"><input type="checkbox" name="share" value="1" disabled><span>우리 ' + grpEsc() + ' 나눔 피드에 함께 나누기 — ' + grpEsc() + '에 참여하면 켜져요</span></label>');
+    }
+
+    if (type === 'prayer') {
+      var mk2 = myMokjang();
+      var def = ctx.scope || ui.prayerScope || 'private';
+      if (def !== 'private' && def !== 'mokjang' && def !== 'public') def = 'private';
+      if (def === 'mokjang' && !mk2) def = 'private';
+      return '' +
+        '<div class="form-row"><label class="form-label" for="f-pr-vis">누가 볼 수 있나요?</label>' +
+          '<select class="form-select" id="f-pr-vis" name="visibility">' +
+            '<option value="private"' + (def === 'private' ? ' selected' : '') + '>🔒 나만 보기 (비공개)</option>' +
+            '<option value="mokjang"' + (def === 'mokjang' ? ' selected' : '') + (mk2 ? '' : ' disabled') + '>🏡 우리 ' + grpEsc() + (mk2 ? '' : ' (' + grpEsc() + ' 참여 후)') + '</option>' +
+            '<option value="public"' + (def === 'public' ? ' selected' : '') + '>🌏 함께 기도 (공개)</option>' +
+          '</select></div>' +
+        '<div class="form-row"><label class="form-label" for="f-pr-title">제목 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-pr-title" type="text" name="title" maxlength="60" placeholder="예) 이번 주 가족 건강"></div>' +
+        '<div class="form-row"><label class="form-label" for="f-pr-verse">붙든 말씀 구절 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-pr-verse" type="text" name="verse_ref" maxlength="40" placeholder="예) 시편 23:1 · 빌립보서 4:6" autocomplete="off">' +
+          '<p class="form-help">📖 ‘개역개정 ↗’ 버튼이 대한성서공회 공식 페이지로 연결해 드려요. 앱은 성경 본문을 저장하지 않아요.</p></div>' +
+        '<div class="form-row"><label class="form-label" for="f-pr-body">기도 제목 (필수)</label>' +
+          '<textarea class="form-textarea" id="f-pr-body" name="body" maxlength="600" placeholder="기도 제목을 적어 주세요."></textarea></div>' +
+        '<p class="form-help">‘나만 보기’는 이 기기에만 저장돼요. ‘우리 ' + grpEsc() + '’은 같은 ' + grpEsc() + ' 식구끼리만, ‘함께 기도’는 ' + esc(communityName() || '공동체') + ' 식구 누구나 볼 수 있어요.</p>';
+    }
+
+    if (type === 'join') {
+      return '' +
+        '<div class="form-row"><label class="form-label" for="f-join-code">초대코드</label>' +
+          '<input class="form-input" id="f-join-code" type="text" name="invite_code" maxlength="24" placeholder="예) ' + esc(APP_CONFIG.demoInviteCode) + '" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase;letter-spacing:.06em;font-weight:800"></div>' +
+        '<p class="form-help">' + grpEsc() + ' ' + esc(grpLeaderWord()) + '에게 받은 초대코드를 입력하세요. 데모 모드에서는 <b>' + esc(APP_CONFIG.demoInviteCode) + '</b> 로 예시 공동체의 ‘' + esc(demoMokjangName()) + '’에 참여할 수 있어요. 다른 ' + grpEsc() + '의 초대코드는 Supabase 연결 후 사용할 수 있습니다.</p>';
+    }
+
+    if (type === 'create_mokjang') {
+      var gName = grpEsc();
+      return '' +
+        '<div class="form-row"><label class="form-label" for="f-mj-name">' + gName + ' 이름 (필수)</label>' +
+          '<input class="form-input" id="f-mj-name" type="text" name="name" maxlength="30" placeholder="예) 1번방, 청년부, 수요반"></div>' +
+        '<div class="form-row"><label class="form-label" for="f-mj-desc">한 줄 소개 <span class="opt">(선택)</span></label>' +
+          '<textarea class="form-textarea" id="f-mj-desc" name="description" maxlength="200" placeholder="어떤 ' + gName + '인지 한 줄로 소개해 주세요."></textarea></div>' +
+        '<p class="form-help">만들면 나만의 <b>초대코드</b>가 생겨요. ' + gName + ' 식구들에게 그 코드를 알려 주면 함께 들어올 수 있어요.</p>';
+    }
+
+    if (type === 'study_link') {
+      var mk3 = myMokjang();
+      var sc = (ctx.scope === 'mokjang' && mk3) ? 'mokjang' : 'church';
+      return '' +
+        '<p class="form-help">등록 위치: <b>' + (sc === 'mokjang' ? '🏡 ' + esc(mk3.name) : '⛪ ' + esc(communityName() || '공동체 전체')) + '</b></p>' +
+        '<div class="form-row"><label class="form-label" for="f-sl-title">제목 (필수)</label>' +
+          '<input class="form-input" id="f-sl-title" type="text" name="title" maxlength="60" placeholder="예) 주일 예배 유튜브 생중계"></div>' +
+        '<div class="form-row"><label class="form-label" for="f-sl-url">링크 주소 (필수)</label>' +
+          '<input class="form-input" id="f-sl-url" type="url" name="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"></div>' +
+        '<div class="form-row"><label class="form-label" for="f-sl-note">일정 · 안내 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-sl-note" type="text" name="schedule_note" maxlength="80" placeholder="예) 주일 오전 10시 · 유튜브 채널"></div>';
+    }
+
+    if (type === 'mission') {
+      return '' +
+        '<div class="form-grid-2">' +
+          '<div class="form-row is-half"><label class="form-label" for="f-mu-field">선교지 <span class="opt">(선택)</span></label>' +
+            '<input class="form-input" id="f-mu-field" type="text" name="field_name" maxlength="40" placeholder="예) 태국 치앙마이"></div>' +
+          '<div class="form-row is-half"><label class="form-label" for="f-mu-who">선교사 · 팀 <span class="opt">(선택)</span></label>' +
+            '<input class="form-input" id="f-mu-who" type="text" name="missionary_name" maxlength="40" placeholder="예) ○○선교팀"></div>' +
+        '</div>' +
+        '<div class="form-row"><label class="form-label" for="f-mu-title">제목 (필수)</label>' +
+          '<input class="form-input" id="f-mu-title" type="text" name="title" maxlength="80" placeholder="예) 새 학기를 앞둔 아이들을 위해"></div>' +
+        '<div class="form-row"><label class="form-label" for="f-mu-body">소식 · 기도 제목 (필수)</label>' +
+          '<textarea class="form-textarea" id="f-mu-body" name="body" maxlength="1000" placeholder="선교지의 소식과 기도 제목을 적어 주세요."></textarea></div>' +
+        '<div class="form-row"><label class="form-label" for="f-mu-date">소식 날짜</label>' +
+          '<input class="form-input" id="f-mu-date" type="date" name="update_date" value="' + today() + '"></div>' +
+        '<div class="form-row"><label class="form-label" for="f-mu-url">공식 안내 페이지 (필수)</label>' +
+          '<input class="form-input" id="f-mu-url" type="url" name="official_url" inputmode="url" placeholder="https://..." autocomplete="off"></div>' +
+        '<p class="form-help">🛡️ <b>후원 계좌번호·입금 안내는 올릴 수 없어요.</b> 후원은 교회·선교단체의 공식 안내 페이지 링크로만 연결합니다.</p>';
+    }
+
+    if (type === 'worship') {
+      return '' +
+        '<div class="form-row"><label class="form-label" for="f-wl-title">제목 (필수)</label>' +
+          '<input class="form-input" id="f-wl-title" type="text" name="title" maxlength="80" placeholder="예) 주 은혜임을 (마커스워십)"></div>' +
+        '<div class="form-grid-2">' +
+          '<div class="form-row is-half"><label class="form-label" for="f-wl-cat">종류</label>' +
+            '<select class="form-select" id="f-wl-cat" name="category">' +
+              '<option value="찬양">🎵 찬양</option><option value="힐링보이스">🎧 힐링보이스</option><option value="설교">📖 설교 · 말씀</option>' +
+            '</select></div>' +
+          '<div class="form-row is-half"><label class="form-label" for="f-wl-ch">채널 <span class="opt">(선택)</span></label>' +
+            '<input class="form-input" id="f-wl-ch" type="text" name="channel_name" maxlength="40" placeholder="예) MARKERS WORSHIP"></div>' +
+        '</div>' +
+        '<div class="form-row"><label class="form-label" for="f-wl-url">유튜브 주소 (필수)</label>' +
+          '<input class="form-input" id="f-wl-url" type="url" name="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off"></div>' +
+        '<div class="form-row"><label class="form-label" for="f-wl-note">한 줄 소개 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-wl-note" type="text" name="note" maxlength="80" placeholder="예) 새벽에 듣기 좋은 찬양"></div>' +
+        '<p class="form-help">유튜브 <b>공식 영상</b> 링크만 등록해요. 음원 파일(MP3)이나 직접 받은 영상은 올리지 않습니다.</p>';
+    }
+
+    if (type === 'community') {
+      if (ctx.mode === 'join') {
+        return '' +
+          '<div class="form-row"><label class="form-label" for="f-cm-code">공동체 초대코드</label>' +
+            '<input class="form-input" id="f-cm-code" type="text" name="community_code" maxlength="24" placeholder="예) CM-AB12" autocomplete="off" autocapitalize="characters" spellcheck="false" style="text-transform:uppercase;letter-spacing:.06em;font-weight:800"></div>' +
+          '<p class="form-help">교회·공동체 관리자(목회자·간사)에게 받은 초대코드를 입력하세요. 데모 모드에서는 <b>' + esc(APP_CONFIG.demoInviteCode) + '</b> 로 ‘예시 공동체 (데모)’에 참여할 수 있어요.</p>';
+      }
+      var curCm = community();
+      var welcome = !!ctx.welcome;
+      return '' +
+        (welcome ? '<p class="form-help">반가워요! 우리 교회·공동체 이름과 작은 모임을 부르는 이름을 알려 주세요. 입력한 이름이 앱 곳곳에 그대로 보여요. 나중에 ⚙ 설정에서 언제든 바꿀 수 있어요.</p>' : '') +
+        '<div class="form-row"><label class="form-label" for="f-cm-name">우리 교회 · 공동체 이름 (필수)</label>' +
+          '<input class="form-input" id="f-cm-name" type="text" name="community_name" maxlength="30" placeholder="예: 주원교회, 은혜선교회, 청년부 모임" value="' + esc(curCm ? curCm.name : '') + '"></div>' +
+        '<div class="form-row"><span class="form-label">작은 모임 부르는 이름</span>' + radioChips('group_label', GROUP_LABELS, grp()) +
+          '<p class="form-help">‘구역’을 고르면 앱 곳곳이 ‘우리 구역’, ‘구역원’, ‘구역장’처럼 바뀌어요.</p></div>' +
+        (welcome ? '<div class="form-row"><label class="form-label" for="f-cm-me">내 이름 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-cm-me" type="text" name="my_name" maxlength="20" placeholder="예) 김은혜"></div>' : '') +
+        '<div class="form-row"><label class="form-label" for="f-cm-yt">우리 교회 유튜브 주소 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-cm-yt" type="url" name="church_youtube_url" inputmode="url" maxlength="300" placeholder="https://www.youtube.com/@우리교회" value="' + esc(curCm ? (curCm.church_youtube_url || '') : '') + '">' +
+          '<span class="form-help">홈(오늘) 탭의 ‘📺 이번 주 설교 말씀’ 카드가 이 주소로 연결돼요.</span></div>' +
+        '<div class="form-row"><label class="form-label" for="f-cm-web">우리 교회 홈페이지 주소 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-cm-web" type="url" name="church_website_url" inputmode="url" maxlength="300" placeholder="https://www.우리교회.kr" value="' + esc(curCm ? (curCm.church_website_url || '') : '') + '">' +
+          '<span class="form-help">https:// 또는 http:// 로 시작하는 주소만 저장돼요.</span></div>' +
+        '<p class="form-help">🛡️ 후원 계좌번호가 아니라 교회 공식 유튜브·홈페이지 주소만 넣어 주세요.</p>';
+    }
+
+    if (type === 'settings') {
+      var goal = Prefs.data.prayer_goal_min || 10;
+      var goalOpts = [5, 10, 15, 20, 30].map(function (m) {
+        return '<option value="' + m + '"' + (goal === m ? ' selected' : '') + '>' + m + '분</option>';
+      }).join('');
+      var cm0 = community();
+      var g0 = grpEsc();
+      return '' +
+        '<div class="form-row"><label class="form-label" for="f-se-name">내 이름</label>' +
+          '<input class="form-input" id="f-se-name" type="text" name="display_name" maxlength="20" placeholder="예) 김은혜" value="' + esc(S.profile.display_name || '') + '">' +
+          '<p class="form-help">' + g0 + '·기도 나눔에 이 이름이 보여요.</p></div>' +
+        '<div class="form-row"><label class="form-label" for="f-se-cname">우리 교회 · 공동체 이름</label>' +
+          '<input class="form-input" id="f-se-cname" type="text" name="community_name" maxlength="30" placeholder="예: 주원교회, 은혜선교회, 청년부 모임" value="' + esc(cm0 ? cm0.name : '') + '">' +
+          '<p class="form-help">비워 두면 ‘' + esc(APP_CONFIG.brandSubtitle) + '’ 기본 문구가 보여요.</p></div>' +
+        '<div class="form-row"><span class="form-label">작은 모임 부르는 이름</span>' + radioChips('group_label', GROUP_LABELS, grp()) +
+          '<p class="form-help">‘구역’을 고르면 앱 곳곳이 ‘우리 구역’, ‘구역원’, ‘구역장’처럼 바뀌어요.</p></div>' +
+        '<div class="form-row"><label class="form-label" for="f-se-yt">우리 교회 유튜브 주소 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-se-yt" type="url" name="church_youtube_url" inputmode="url" maxlength="300" placeholder="https://www.youtube.com/@우리교회" value="' + esc(cm0 ? (cm0.church_youtube_url || '') : '') + '">' +
+          '<p class="form-help">홈(오늘) 탭의 ‘📺 이번 주 설교 말씀’ 카드가 이 주소로 연결돼요.</p></div>' +
+        '<div class="form-row"><label class="form-label" for="f-se-web">우리 교회 홈페이지 주소 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-se-web" type="url" name="church_website_url" inputmode="url" maxlength="300" placeholder="https://www.우리교회.kr" value="' + esc(cm0 ? (cm0.church_website_url || '') : '') + '">' +
+          '<p class="form-help">https:// 또는 http:// 로 시작하는 주소만 저장돼요.</p></div>' +
+        (cm0 ? '<div class="invite-row"><div><span>공동체 초대코드</span><strong class="invite-code">' + esc(cm0.invite_code) + '</strong></div>' +
+          '<button type="button" class="btn btn-secondary btn-small" data-action="copy-invite" data-code="' + esc(cm0.invite_code) + '">복사</button></div>' : '') +
+        '<button type="button" class="btn btn-ghost btn-small btn-block" data-action="open-sheet" data-sheet="community" data-mode="join">⛪ 공동체 초대코드로 참여</button>' +
+        '<div class="form-row"><label class="form-label" for="f-se-goal">하루 기도 목표</label>' +
+          '<select class="form-select" id="f-se-goal" name="prayer_goal_min">' + goalOpts + '</select></div>' +
+        '<label class="form-check"><input type="checkbox" name="large_text" id="f-se-large" value="1"' + (Prefs.data.large_text ? ' checked' : '') + '><span>🔠 어르신 큰 글씨 모드 — 글씨와 버튼을 크게 보여 드려요 (홈 화면에서도 켜고 끌 수 있어요)</span></label>' +
+        '<div class="scope-help"><span>앱 이름 <b>' + esc(APP_CONFIG.appName) + '</b> · ' + esc(APP_CONFIG.appTagline) + ' · 버전 ' + esc(APP_CONFIG.version) + ' (' + esc(APP_CONFIG.phaseLabel) + ')<br>저장 방식: <b>' + esc(Storage.driverLabel || Storage.name) + '</b></span></div>' +
+        '<button type="button" class="btn btn-danger btn-block" data-action="reset-demo">🔄 데모 데이터 처음으로 되돌리기</button>' +
+        '<p class="form-help">‘되돌리기’는 이 기기에 저장된 앱 데이터를 모두 지우고 예시 상태로 다시 시작합니다.</p>';
+    }
+
+    return '';
+  }
+
+  function showSheetError(msg) {
+    var el = document.getElementById('sheet-error');
+    if (!el) { toast(msg); return; }
+    el.textContent = msg;
+    el.classList.add('is-shown');
+    try { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) { /* ignore */ }
+  }
+
+  function clearSheetError() {
+    var el = document.getElementById('sheet-error');
+    if (el) { el.classList.remove('is-shown'); el.textContent = ''; }
+  }
+
+  /* ---------- 저장소 호출 도우미 (화면 캐시 S 도 함께 갱신) ---------- */
+
+  async function dbAdd(collection, row) {
+    var saved = await Storage.add(collection, row);
+    if (!S[collection]) S[collection] = [];
+    S[collection].push(saved);
+    return saved;
+  }
+
+  async function dbUpdate(collection, id, patch) {
+    var saved = await Storage.update(collection, id, patch);
+    var arr = S[collection] || [];
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i].id === id) arr[i] = Object.assign({}, arr[i], saved || patch);
+    }
+    return saved;
+  }
+
+  async function dbRemove(collection, id) {
+    await Storage.remove(collection, id);
+    S[collection] = (S[collection] || []).filter(function (r) { return r.id !== id; });
+  }
+
+  async function dbSaveProfile(patch) {
+    var saved = await Storage.saveProfile(patch);
+    S.profile = Object.assign({}, S.profile, saved || patch, { id: S.profile.id });
+    return S.profile;
+  }
+
+  /* ---------- 시트 제출 처리 ---------- */
+
+  async function submitSheet(type, form) {
+    var fd = new FormData(form);
+    function val(name) { return String(fd.get(name) == null ? '' : fd.get(name)).trim(); }
+    var i;
+
+    if (type === 'bible') {
+      var book = val('book');
+      var chapter = parseInt(val('chapter'), 10);
+      if (!book) throw new Error('책을 골라 주세요.');
+      if (!chapter || chapter < 1 || chapter > 200) throw new Error('장은 1~200 사이 숫자로 적어 주세요. 예) 23');
+      var testament = BIBLE_BOOKS.new.indexOf(book) >= 0 ? 'new' : 'old';
+      await dbAdd('bible_logs', {
+        id: uid('bl'), user_id: myId(), log_date: val('log_date') || today(), testament: testament,
+        book: book, chapter: chapter, verse_range: val('verse_range'), completed: fd.get('completed') === '1',
+        reflection: val('reflection'), is_sample: false, created_at: new Date().toISOString()
+      });
+      closeSheet(); render();
+      toast('📖 ' + book + ' ' + chapter + '장 기록을 저장했어요.');
+      return;
+    }
+
+    if (type === 'transcription') {
+      var ref = val('verse_ref');
+      if (!ref) throw new Error('말씀 구절을 적어 주세요. 예) 시편 23:1');
+      var mk = myMokjang();
+      var share = fd.get('share') === '1' && !!mk;
+      var fileInput = form.querySelector('#f-tr-photo');
+      var file = (fileInput && fileInput.files && fileInput.files[0]) ? fileInput.files[0] : null;
+      await dbAdd('transcription_logs', {
+        id: uid('tr'), user_id: myId(), author_name: myName(), log_date: val('log_date') || today(),
+        verse_ref: ref, memo: val('memo'), photo_name: file ? file.name : '', photo_url: '',
+        share_to_mokjang: share, mokjang_id: share ? mk.id : null, is_sample: false, created_at: new Date().toISOString()
+      });
+      closeSheet(); render();
+      toast(share ? '✍️ 필사를 저장하고 우리 ' + grp() + '에 나눴어요.' : '✍️ 필사 기록을 저장했어요.');
+      return;
+    }
+
+    if (type === 'prayer') {
+      var body = val('body');
+      if (!body) throw new Error('기도 제목을 적어 주세요.');
+      var vis = val('visibility');
+      if (vis !== 'private' && vis !== 'mokjang' && vis !== 'public') vis = 'private';
+      var mk2 = myMokjang();
+      if (vis === 'mokjang' && !mk2) vis = 'private';
+      await dbAdd('prayer_requests', {
+        id: uid('pr'), user_id: myId(), author_name: vis === 'private' ? '' : myName(),
+        mokjang_id: vis === 'mokjang' ? mk2.id : null, visibility: vis, title: val('title'), body: body,
+        verse_ref: val('verse_ref').slice(0, 40),
+        is_answered: false, answered_at: '', answered_note: '', is_sample: false, created_at: new Date().toISOString()
+      });
+      ui.prayerScope = vis;
+      closeSheet(); render();
+      toast(vis === 'private' ? '🔒 나만 보기 기도 제목으로 저장했어요.' : (vis === 'mokjang' ? '🏡 우리 목장에 기도 제목을 올렸어요.' : '🌏 함께 기도에 올렸어요. 함께 기도할게요.'));
+      return;
+    }
+
+    if (type === 'join') {
+      var code = val('invite_code').toUpperCase();
+      if (!code) throw new Error('초대코드를 입력해 주세요. (데모: ' + APP_CONFIG.demoInviteCode + ')');
+      var joined;
+      try {
+        joined = await Storage.joinByCode(code);
+      } catch (errJoin) {
+        throw new Error('그 초대코드의 ' + grp() + josa(grp(), 'eul') + ' 찾지 못했어요. 데모 모드에서는 ' + APP_CONFIG.demoInviteCode + ' 을 입력해 보세요. 이미 다른 공동체에 속해 있다면 그 공동체의 ' + grp() + '에는 들어갈 수 없어요. (다른 ' + grp() + '의 초대코드는 Supabase 연결 후 사용할 수 있어요)');
+      }
+      S = await Storage.loadAll();
+      closeSheet();
+      ui.tab = 'mokjang'; ui.mokjangSub = 'prayers';
+      render(); window.scrollTo(0, 0);
+      toast('🏡 ‘' + joined.name + '’에 참여했어요.');
+      return;
+    }
+
+    if (type === 'create_mokjang') {
+      var mjName = val('name');
+      if (!mjName) throw new Error(grp() + ' 이름을 적어 주세요.');
+      var created = await Storage.createMokjang(mjName, val('description'));
+      S = await Storage.loadAll();
+      closeSheet();
+      ui.tab = 'mokjang'; ui.mokjangSub = 'prayers';
+      render(); window.scrollTo(0, 0);
+      toast('🏡 ' + grpEul() + ' 만들었어요! 초대코드 ' + created.invite_code);
+      return;
+    }
+
+    if (type === 'study_link') {
+      var sTitle = val('title');
+      var sUrl = val('url');
+      if (!sTitle) throw new Error('제목을 적어 주세요.');
+      if (!/^https?:\/\//i.test(sUrl)) throw new Error('http:// 또는 https:// 로 시작하는 링크 주소를 넣어 주세요.');
+      var scopeMk = (ui.sheetCtx.scope === 'mokjang') && myMokjang();
+      await dbAdd('study_links', {
+        id: uid('sl'), mokjang_id: scopeMk ? myMokjang().id : null, title: sTitle, url: sUrl,
+        schedule_note: val('schedule_note'), is_sample: false, user_id: myId(), created_at: new Date().toISOString()
+      });
+      closeSheet(); render();
+      toast('📺 링크를 추가했어요.');
+      return;
+    }
+
+    if (type === 'mission') {
+      var mTitle = val('title');
+      var mBody = val('body');
+      var mUrl = val('official_url');
+      if (!mTitle) throw new Error('제목을 적어 주세요.');
+      if (!mBody) throw new Error('선교 소식과 기도 제목을 적어 주세요.');
+      if (!/^https?:\/\//i.test(mUrl)) throw new Error('공식 안내 페이지 주소(https://...)를 넣어 주세요. 이 앱에는 후원 계좌번호를 올릴 수 없어요.');
+      if (looksLikeMoneyRequest([val('field_name'), val('missionary_name'), mTitle, mBody].join(' '))) {
+        throw new Error('계좌번호·후원금 안내 문구는 올릴 수 없어요. 교회·선교단체의 공식 안내 페이지 링크만 등록해 주세요.');
+      }
+      await dbAdd('mission_updates', {
+        id: uid('mu'), user_id: myId(), title: mTitle, field_name: val('field_name'), missionary_name: val('missionary_name'),
+        body: mBody, update_date: val('update_date') || today(), official_url: mUrl, is_sample: false, created_at: new Date().toISOString()
+      });
+      closeSheet(); render();
+      toast('🌍 선교 소식을 올렸어요.');
+      return;
+    }
+
+    if (type === 'worship') {
+      var wTitle = val('title');
+      var wUrl = val('url');
+      if (!wTitle) throw new Error('제목을 적어 주세요.');
+      var yid = parseYoutubeId(wUrl);
+      if (!yid) throw new Error('유튜브 영상 주소를 붙여넣어 주세요. 예) https://www.youtube.com/watch?v=...');
+      await dbAdd('worship_links', {
+        id: uid('wl'), user_id: myId(), title: wTitle, category: val('category') || '찬양',
+        youtube_id: yid, youtube_url: 'https://www.youtube.com/watch?v=' + yid,
+        channel_name: val('channel_name'), note: val('note'), is_sample: false, created_at: new Date().toISOString()
+      });
+      ui.missionSub = 'worship';
+      closeSheet(); render();
+      toast('🎵 찬양 링크를 나눴어요.');
+      return;
+    }
+
+    if (type === 'promise') {
+      var pCatKey = val('category');
+      if (!promiseCat(pCatKey)) throw new Error('카테고리를 골라 주세요.');
+      var preset = val('item_preset');
+      var pLabel = preset === '__custom__' ? val('label_custom') : preset;
+      pLabel = String(pLabel || '').trim();
+      if (!pLabel) throw new Error('담을 약속을 골라 주시거나 ‘직접 입력’에 이름을 적어 주세요.');
+      if (pLabel.length > 60) throw new Error('약속 이름은 60자 이내로 적어 주세요.');
+      var pPeriod = val('period_type');
+      if (['day', 'week', 'month', 'year'].indexOf(pPeriod) < 0) pPeriod = 'year';
+      var wds = fd.getAll('weekdays').map(function (x) { return Number(x); }).filter(function (x) { return !isNaN(x) && x >= 0 && x <= 6; });
+      wds = wds.filter(function (x, i, a) { return a.indexOf(x) === i; });
+      var rng = periodRange(pPeriod);
+      await dbAdd('promise_items', {
+        id: uid('pm'), user_id: myId(), community_id: (S.profile.community_id || null),
+        category: pCatKey, label: pLabel, period_type: pPeriod,
+        start_date: rng.start, end_date: rng.end, weekdays: wds,
+        is_active: true, is_paused: false, is_sample: false, created_at: new Date().toISOString()
+      });
+      closeSheet(); render();
+      toast('내 홈에 담았어요! 오늘부터 한 칸씩 채워 볼까요?');
+      return;
+    }
+
+    if (type === 'answered') {
+      var ansPid = ui.sheetCtx.id;
+      var ansPr = findPrayer(ansPid);
+      if (!ansPr) throw new Error('기도 제목을 찾지 못했어요.');
+      if (!isMyPrayer(ansPr)) throw new Error('응답은 기도 제목을 쓴 사람만 적을 수 있어요.');
+      var aDate = val('answered_at') || today();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(aDate)) throw new Error('응답 날짜를 골라 주세요.');
+      if (aDate > today()) throw new Error('응답 날짜는 오늘까지만 고를 수 있어요.');
+      var aNote = val('answered_note').slice(0, 160);
+      await dbUpdate('prayer_requests', ansPid, { is_answered: true, answered_at: aDate, answered_note: aNote });
+      closeSheet(); render();
+      toast('응답을 기록했어요. 감사합니다 🙏');
+      return;
+    }
+
+    if (type === 'together') {
+      var tgTime = val('together_time').slice(0, 40) || '밤 9시 5분 기도';
+      Prefs.data.together_time = tgTime;
+      Prefs.save();
+      closeSheet(); render();
+      toast('🕊️ 함께 기도하는 약속 시간을 저장했어요.');
+      return;
+    }
+
+    if (type === 'settings') {
+      var dname = val('display_name');
+      if (dname.length > 20) throw new Error('이름은 20자 이내로 적어 주세요.');
+      var gMin = parseInt(val('prayer_goal_min'), 10);
+      if (!gMin) gMin = 10;
+      var cName = val('community_name');
+      var gLabel = val('group_label') || grp();
+      if (GROUP_LABELS.indexOf(gLabel) < 0) gLabel = APP_CONFIG.defaultGroupLabel;
+      var yt = val('church_youtube_url');
+      var web = val('church_website_url');
+      if (yt && !isHttpUrl(yt)) throw new Error('유튜브 주소는 https:// 또는 http:// 로 시작해야 해요.');
+      if (web && !isHttpUrl(web)) throw new Error('홈페이지 주소는 https:// 또는 http:// 로 시작해야 해요.');
+      if (!cName && !communityName() && (yt || web)) throw new Error('링크를 저장하려면 ‘우리 교회 · 공동체 이름’도 함께 적어 주세요.');
+      Prefs.data.prayer_goal_min = gMin;
+      Prefs.data.large_text = (fd.get('large_text') === '1');
+      Prefs.save();
+      await dbSaveProfile({ display_name: dname });
+      if (cName) {
+        await Storage.saveCommunity(cName, gLabel, yt, web);
+      } else if (communityName()) {
+        await Storage.saveCommunity(communityName(), gLabel, yt, web);
+      }
+      S = await Storage.loadAll();
+      if (!timer.running && timer.accumulatedMs === 0) timer.targetSec = gMin * 60;
+      timerSave();
+      closeSheet(); render();
+      toast('설정을 저장했어요.');
+      return;
+    }
+
+    if (type === 'community') {
+      if (ui.sheetCtx.mode === 'join') {
+        var ccode = val('community_code').toUpperCase();
+        if (!ccode) throw new Error('공동체 초대코드를 입력해 주세요.');
+        var joinedC;
+        try { joinedC = await Storage.joinCommunityByCode(ccode); }
+        catch (e1) { throw new Error('그 초대코드의 공동체를 찾지 못했어요. 받은 코드를 다시 확인해 주세요. (데모: ' + APP_CONFIG.demoInviteCode + ')'); }
+        S = await Storage.loadAll();
+        Prefs.data.welcome_done = true;
+        Prefs.save();
+        closeSheet(); render();
+        toast('⛪ ‘' + joinedC.name + '’ 공동체에 참여했어요.');
+        return;
+      }
+      var ccName = val('community_name');
+      if (!ccName) throw new Error('공동체 이름을 적어 주세요. 예) 주원교회, 은혜선교회');
+      var gl = val('group_label') || APP_CONFIG.defaultGroupLabel;
+      if (GROUP_LABELS.indexOf(gl) < 0) gl = APP_CONFIG.defaultGroupLabel;
+      var yt2 = val('church_youtube_url');
+      var web2 = val('church_website_url');
+      if (yt2 && !isHttpUrl(yt2)) throw new Error('유튜브 주소는 https:// 또는 http:// 로 시작해야 해요.');
+      if (web2 && !isHttpUrl(web2)) throw new Error('홈페이지 주소는 https:// 또는 http:// 로 시작해야 해요.');
+      var savedCm = await Storage.saveCommunity(ccName, gl, yt2, web2);
+      var mynm = val('my_name');
+      if (mynm) await dbSaveProfile({ display_name: mynm });
+      S = await Storage.loadAll();
+      Prefs.data.welcome_done = true;
+      Prefs.save();
+      closeSheet(); render();
+      toast('🙌 ‘' + savedCm.name + '’ · 우리 ' + gl + ' 설정을 저장했어요.');
+      return;
+    }
+
+    throw new Error('알 수 없는 입력이에요.');
+  }
+
+  async function submitReply(form) {
+    var pid = form.getAttribute('data-id');
+    var input = form.querySelector('input[name="body"]');
+    var body = input ? String(input.value || '').trim() : '';
+    if (!body) { if (input) input.focus(); return; }
+    await dbAdd('prayer_replies', {
+      id: uid('rp'), prayer_id: pid, user_id: myId(), author_name: myName(), body: body,
+      is_sample: false, created_at: new Date().toISOString()
+    });
+    ui.openReplies[pid] = true;
+    render();
+    toast('💌 위로 한마디를 남겼어요.');
+  }
+
+  /* ===========================================================================
+     7. 동작(액션) · 기도 타이머 · 시작
+     =========================================================================== */
+
+  function run(fn) {
+    Promise.resolve().then(fn).catch(function (err) {
+      toast((err && err.message) ? err.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    });
+  }
+
+  function setTab(tab) {
+    if (['today', 'word', 'prayer', 'mokjang', 'mission'].indexOf(tab) < 0) return;
+    ui.tab = tab;
+    try { sessionStorage.setItem(TAB_KEY, tab); } catch (e) { /* ignore */ }
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function handleQuick(q) {
+    if (q === 'bible') { ui.tab = 'word'; ui.wordSub = 'bible'; render(); window.scrollTo(0, 0); openSheet('bible', {}); }
+    else if (q === 'transcription') { ui.tab = 'word'; ui.wordSub = 'transcribe'; render(); window.scrollTo(0, 0); openSheet('transcription', {}); }
+    else if (q === 'prayer') { setTab('prayer'); if (!timer.running) timerToggle(); }
+    else if (q === 'mokjang') { setTab('mokjang'); }
+  }
+
+  async function toggleAmen(pid) {
+    var existing = S.prayer_amens.filter(function (a) { return a.prayer_id === pid && a.user_id === myId(); })[0];
+    if (existing) {
+      await dbRemove('prayer_amens', existing.id);
+      render();
+      return;
+    }
+    await dbAdd('prayer_amens', { id: uid('pa'), prayer_id: pid, user_id: myId(), created_at: new Date().toISOString() });
+    render();
+    toast('🙏 아멘! 함께 기도했어요.');
+  }
+
+  async function toggleMissionPray(mid) {
+    var existing = S.mission_prayers.filter(function (a) { return a.mission_id === mid && a.user_id === myId(); })[0];
+    if (existing) {
+      await dbRemove('mission_prayers', existing.id);
+      render();
+      return;
+    }
+    await dbAdd('mission_prayers', { id: uid('mp'), mission_id: mid, user_id: myId(), created_at: new Date().toISOString() });
+    render();
+    toast('🙏 이 선교지를 위해 함께 기도할게요. (돈이 드는 후원이 아니에요)');
+  }
+
+  // 🤍 저도 그랬어요 · 같이 기도해요 (공감 한 마디) — 한 기도 제목에 사용자당 1번
+  async function toggleEmpathy(pid) {
+    var mine = (S.prayer_empathy || []).filter(function (e) { return e.prayer_id === pid && e.user_id === myId(); });
+    if (mine.length) {
+      for (var i = 0; i < mine.length; i++) await dbRemove('prayer_empathy', mine[i].id);
+      render();
+      toast('공감을 취소했어요.');
+      return;
+    }
+    await dbAdd('prayer_empathy', {
+      id: uid('pe'), prayer_id: pid, user_id: myId(), kind: 'me_too', is_sample: false, created_at: new Date().toISOString()
+    });
+    render();
+    toast('🤍 저도 그랬어요. 함께 기도할게요.');
+  }
+
+  // ✨ 응답 취소 — 기도 제목은 그대로 두고 응답 기록만 되돌립니다 (본인만)
+  async function cancelAnswer(pid) {
+    var p = findPrayer(pid);
+    if (!p) return;
+    if (!isMyPrayer(p)) { toast('응답은 기도 제목을 쓴 사람만 바꿀 수 있어요.'); return; }
+    await dbUpdate('prayer_requests', pid, { is_answered: false, answered_at: null, answered_note: '' });
+    render();
+    toast('응답 기록을 취소했어요. 기도 제목은 그대로 남아 있어요.');
+  }
+
+  // 🔠 어르신 큰 글씨 모드
+  function toggleLargeText() {
+    Prefs.data.large_text = !Prefs.data.large_text;
+    Prefs.save();
+    applyPrefs();
+    render();
+    toast(Prefs.data.large_text ? '🔠 큰 글씨 모드예요. 글씨와 버튼을 크게 보여 드려요.' : '보통 글씨 모드로 돌아왔어요.');
+  }
+
+  async function deleteRow(collection, id) {
+    var labels = {
+      bible_logs: '이 말씀 읽기 기록', transcription_logs: '이 필사 기록', prayer_requests: '이 기도 제목',
+      study_links: '이 링크', mission_updates: '이 선교 소식', worship_links: '이 찬양 링크',
+      promise_items: '이 주님과의 약속', gratitude_notes: '이 감사 한 줄', encouragement_notes: '이 응원 쪽지', stamp_logs: '이 도장'
+    };
+    var label = labels[collection] || '이 항목';
+    if (!window.confirm(label + '을(를) 삭제할까요?')) return;
+    await dbRemove(collection, id);
+
+    // 로컬 저장소에는 외래키 자동삭제가 없으므로 딸린 아멘·댓글을 함께 정리
+    var i;
+    if (collection === 'prayer_requests') {
+      var amens = S.prayer_amens.filter(function (a) { return a.prayer_id === id; });
+      for (i = 0; i < amens.length; i++) await dbRemove('prayer_amens', amens[i].id);
+      var reps = S.prayer_replies.filter(function (r) { return r.prayer_id === id; });
+      for (i = 0; i < reps.length; i++) await dbRemove('prayer_replies', reps[i].id);
+      var emps = (S.prayer_empathy || []).filter(function (e) { return e.prayer_id === id; });
+      for (i = 0; i < emps.length; i++) await dbRemove('prayer_empathy', emps[i].id);
+    }
+    if (collection === 'mission_updates') {
+      var mps = S.mission_prayers.filter(function (a) { return a.mission_id === id; });
+      for (i = 0; i < mps.length; i++) await dbRemove('mission_prayers', mps[i].id);
+    }
+    if (collection === 'promise_items') {
+      var sts = (S.stamp_logs || []).filter(function (s) { return s.item_id === id; });
+      for (i = 0; i < sts.length; i++) await dbRemove('stamp_logs', sts[i].id);
+    }
+    render();
+    toast('삭제했어요.');
+  }
+
+  async function leaveMokjang() {
+    var mk = myMokjang();
+    if (!mk) return;
+    if (!window.confirm('‘' + mk.name + '’에서 나갈까요? 내가 올린 기도 제목과 나눔 글은 그대로 남아요.')) return;
+    var mine = S.mokjang_members.filter(function (x) { return x.mokjang_id === mk.id && x.user_id === myId(); });
+    for (var i = 0; i < mine.length; i++) await dbRemove('mokjang_members', mine[i].id);
+    await dbSaveProfile({ mokjang_id: null });
+    render();
+    toast(grp() + '에서 나왔어요. 초대코드로 언제든 다시 참여할 수 있어요.');
+  }
+
+  function copyText(text) {
+    function done() { toast('초대코드 ‘' + text + '’를 복사했어요.'); }
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+      } catch (e) {
+        toast('복사가 안 되면 초대코드를 길게 눌러 복사해 주세요: ' + text);
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else fallback();
+  }
+
+  function resetDemo() {
+    if (!window.confirm('이 기기에 저장된 앱 데이터를 모두 지우고 처음 예시 상태로 되돌릴까요?')) return;
+    run(async function () {
+      await Storage.reset();
+      try { sessionStorage.removeItem(TAB_KEY); } catch (e) { /* ignore */ }
+      location.reload();
+    });
+  }
+
+  function doInstall() {
+    if (!deferredPrompt) { toast('브라우저 메뉴(⋮ 또는 공유)에서 ‘홈 화면에 추가’를 눌러 주세요.'); return; }
+    deferredPrompt.prompt();
+    var p = deferredPrompt;
+    deferredPrompt = null;
+    p.userChoice.then(function () { render(); }, function () { render(); });
+  }
+
+  /* ---------- 기도 타이머 ---------- */
+
+  var timer = { running: false, accumulatedMs: 0, startedAt: null, targetSec: 600, notified: false };
+  var lastPersistAt = 0;
+
+  function timerSave() {
+    try { localStorage.setItem(LS_TIMER_KEY, JSON.stringify(timer)); } catch (e) { /* ignore */ }
+  }
+
+  function timerLoad() {
+    timer.targetSec = (Prefs.data.prayer_goal_min || 10) * 60;
+    try {
+      var raw = localStorage.getItem(LS_TIMER_KEY);
+      if (raw) {
+        var o = JSON.parse(raw);
+        if (o && typeof o.accumulatedMs === 'number') {
+          timer.accumulatedMs = Math.max(0, o.accumulatedMs || 0);
+          timer.targetSec = (typeof o.targetSec === 'number') ? o.targetSec : timer.targetSec;
+          timer.startedAt = o.startedAt || null;
+          timer.running = !!o.running;
+          timer.notified = !!o.notified;
+        }
+      }
+    } catch (e) { /* ignore */ }
+    // 탭을 아주 오래(4시간 넘게) 켜 둔 채였으면 잠든 시간을 과하게 적립하지 않도록 정리
+    if (timer.running && timer.startedAt && (Date.now() - timer.startedAt) > 4 * 3600000) {
+      timer.accumulatedMs += 4 * 3600000;
+      timer.running = false;
+      timer.startedAt = null;
+      timerSave();
+    }
+    if (timer.running && !timer.startedAt) { timer.running = false; }
+  }
+
+  function elapsedMs() {
+    return timer.accumulatedMs + ((timer.running && timer.startedAt) ? (Date.now() - timer.startedAt) : 0);
+  }
+
+  function elapsedSec() { return Math.floor(elapsedMs() / 1000); }
+
+  function paintTimer() {
+    var disp = document.getElementById('timer-display');
+    if (!disp) return; // 기도 탭이 열려 있을 때만 화면에 반영
+    var sec = elapsedSec();
+    disp.textContent = fmtClock(sec);
+
+    var done = timer.targetSec > 0 && sec >= timer.targetSec;
+    var st = document.getElementById('timer-state');
+    if (st) {
+      st.textContent = timer.running ? (done ? '목표를 채웠어요 🎉' : '기도 중…') : (sec > 0 ? '잠시 멈춤' : '준비됨');
+      st.className = 'timer-state' + (timer.running ? (done ? ' is-done' : ' is-live') : '');
+    }
+    var tt = document.getElementById('timer-target');
+    if (tt) tt.textContent = timer.targetSec > 0 ? ('목표 ' + Math.round(timer.targetSec / 60) + '분') : '목표: 자유롭게';
+    var bar = document.getElementById('timer-bar-fill');
+    if (bar) bar.style.width = (timer.targetSec > 0 ? Math.min(100, sec / timer.targetSec * 100) : ((sec % 300) / 300 * 100)).toFixed(1) + '%';
+    var btn = document.getElementById('timer-toggle-btn');
+    if (btn) btn.textContent = timer.running ? '⏸ 잠시 멈춤' : (sec > 0 ? '▶ 이어서 기도' : '▶ 기도 시작');
+    var sbtn = document.getElementById('timer-save-btn');
+    if (sbtn) {
+      if (sec < 5) sbtn.setAttribute('disabled', '');
+      else sbtn.removeAttribute('disabled');
+    }
+    var presets = document.querySelectorAll('.preset');
+    for (var i = 0; i < presets.length; i++) {
+      var m = Number(presets[i].getAttribute('data-min')) || 0;
+      presets[i].classList.toggle('is-active', m * 60 === timer.targetSec);
+    }
+  }
+
+  function timerToggle() {
+    if (timer.running) {
+      timer.accumulatedMs = elapsedMs();
+      timer.running = false;
+      timer.startedAt = null;
+      timerSave();
+      paintTimer();
+      toast('잠시 멈췄어요. ‘이어서 기도’로 다시 시작할 수 있어요.');
+    } else {
+      timer.startedAt = Date.now();
+      timer.running = true;
+      timer.notified = timer.targetSec > 0 && elapsedSec() >= timer.targetSec;
+      timerSave();
+      paintTimer();
+    }
+  }
+
+  function setPreset(min) {
+    timer.targetSec = Math.max(0, min) * 60;
+    timer.notified = timer.targetSec > 0 && elapsedSec() >= timer.targetSec;
+    timerSave();
+    paintTimer();
+  }
+
+  function resetTimer() {
+    var sec = elapsedSec();
+    if (sec > 30 && !window.confirm('지금까지 잰 ' + fmtDuration(sec) + '을(를) 비울까요? (저장하지 않아요)')) return;
+    timer.running = false;
+    timer.startedAt = null;
+    timer.accumulatedMs = 0;
+    timer.notified = false;
+    timerSave();
+    paintTimer();
+    toast('타이머를 비웠어요.');
+  }
+
+  async function saveTimer() {
+    var sec = elapsedSec();
+    if (sec < 5) { toast('5초 이상 기도한 뒤에 저장할 수 있어요.'); return; }
+    var goal = timer.targetSec;
+    timer.running = false;
+    timer.startedAt = null;
+    timer.accumulatedMs = 0;
+    timer.notified = false;
+    timerSave();
+    await dbAdd('prayer_sessions', {
+      id: uid('ps'), user_id: myId(), session_date: today(), seconds: sec, goal_seconds: goal,
+      created_at: new Date().toISOString()
+    });
+    render();
+    toast('🙏 ' + fmtDuration(sec) + ' 기도를 저장했어요.');
+  }
+
+  function chime() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      var ctx = new AC();
+      var now = ctx.currentTime;
+      [660, 880].forEach(function (freq, idx) {
+        var o = ctx.createOscillator();
+        var g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.value = freq;
+        var t0 = now + idx * 0.28;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.16, t0 + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.9);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(t0);
+        o.stop(t0 + 1.0);
+      });
+      setTimeout(function () { try { ctx.close(); } catch (e) { /* ignore */ } }, 2200);
+    } catch (e) { /* 소리가 안 나도 타이머는 계속 동작 */ }
+  }
+
+  var tickerStarted = false;
+  function startTicker() {
+    if (tickerStarted) return;
+    tickerStarted = true;
+    setInterval(function () {
+      if (!timer.running) return;
+      paintTimer();
+      var sec = elapsedSec();
+      if (timer.targetSec > 0 && !timer.notified && sec >= timer.targetSec) {
+        timer.notified = true;
+        chime();
+        if (navigator.vibrate) { try { navigator.vibrate([120, 80, 120]); } catch (e) { /* ignore */ } }
+        toast('🙏 기도 목표 시간(' + Math.round(timer.targetSec / 60) + '분)을 채웠어요. 천천히 이어서 기도하세요.');
+        paintTimer();
+      }
+      if (Date.now() - lastPersistAt > 5000) { lastPersistAt = Date.now(); timerSave(); }
+    }, 250);
+  }
+
+  /* ---------- 화면 렌더 ---------- */
+
+  function setBrand() {
+    var bn = document.getElementById('brand-name');
+    if (bn) bn.textContent = APP_CONFIG.appName;
+    var bt = document.getElementById('brand-tagline');
+    if (bt) bt.textContent = APP_CONFIG.appTagline;
+    var bc = document.getElementById('brand-church');
+    if (bc) bc.textContent = brandSubtitle();
+    document.title = communityName() ? (APP_CONFIG.appName + ' · ' + communityName()) : APP_CONFIG.appName;
+    var tl = document.getElementById('tab-label-mokjang');
+    if (tl) tl.textContent = grp();
+    var mjDesc = document.querySelector('meta[name="description"]');
+    if (mjDesc) mjDesc.setAttribute('content', APP_CONFIG.appName + ' — ' + APP_CONFIG.appTagline + ' · 성경 읽기·필사·기도·' + grp() + ' 나눔·선교·찬양');
+  }
+
+  function render() {
+    var view = document.getElementById('view');
+    if (!view || !S) return;
+    applyPrefs();
+    setBrand();
+    var html;
+    if (ui.tab === 'today') html = viewToday();
+    else if (ui.tab === 'word') html = viewWord();
+    else if (ui.tab === 'prayer') html = viewPrayer();
+    else if (ui.tab === 'mokjang') html = viewMokjang();
+    else html = viewMission();
+    view.innerHTML = '<div class="tab-panel">' + html + '</div>';
+
+    var tabs = document.querySelectorAll('#tabbar .tab');
+    for (var i = 0; i < tabs.length; i++) {
+      var on = tabs[i].getAttribute('data-tab') === ui.tab;
+      tabs[i].classList.toggle('is-active', on);
+      if (on) tabs[i].setAttribute('aria-current', 'page'); else tabs[i].removeAttribute('aria-current');
+    }
+    if (ui.tab === 'prayer') paintTimer();
+  }
+
+  function toast(msg) {
+    var root = document.getElementById('toast-root');
+    if (!root) return;
+    while (root.children.length >= 2) root.removeChild(root.firstChild);
+    var el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    root.appendChild(el);
+    setTimeout(function () {
+      el.classList.add('is-out');
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 280);
+    }, 2700);
+  }
+
+  /* ---------- 전역 이벤트 연결 ---------- */
+
+  function bindGlobal() {
+    document.addEventListener('click', function (e) {
+      var el = (e.target && e.target.closest) ? e.target.closest('[data-action]') : null;
+      if (!el) return;
+      var action = el.getAttribute('data-action');
+
+      if (action === 'backdrop') { if (e.target === el) closeSheet(); return; }
+      if (action === 'close-sheet') { closeSheet(); return; }
+      if (action === 'tab') { e.preventDefault(); setTab(el.getAttribute('data-tab')); return; }
+      if (action === 'open-sheet') {
+        e.preventDefault();
+        openSheet(el.getAttribute('data-sheet'), {
+          scope: el.getAttribute('data-scope') || undefined,
+          share: el.getAttribute('data-share') || undefined,
+          mode: el.getAttribute('data-mode') || undefined,
+          welcome: el.getAttribute('data-welcome') || undefined,
+          id: el.getAttribute('data-id') || undefined
+        });
+        return;
+      }
+      if (action === 'quick') { e.preventDefault(); handleQuick(el.getAttribute('data-quick')); return; }
+      if (action === 'word-sub') { ui.wordSub = el.getAttribute('data-sub'); render(); return; }
+      if (action === 'mission-sub') { ui.missionSub = el.getAttribute('data-sub'); render(); return; }
+      if (action === 'mokjang-sub') { ui.mokjangSub = el.getAttribute('data-sub'); render(); return; }
+      if (action === 'prayer-scope') { ui.prayerScope = el.getAttribute('data-scope'); render(); return; }
+      if (action === 'worship-filter') { ui.worshipFilter = el.getAttribute('data-cat'); render(); return; }
+      if (action === 'toggle-replies') {
+        var rid = el.getAttribute('data-id');
+        ui.openReplies[rid] = !ui.openReplies[rid];
+        render();
+        var inp = document.querySelector('.reply-form[data-id="' + rid + '"] input');
+        if (inp) inp.focus();
+        return;
+      }
+      if (action === 'timer-toggle') { timerToggle(); return; }
+      if (action === 'timer-preset') { setPreset(Number(el.getAttribute('data-min')) || 0); return; }
+      if (action === 'timer-save') { run(saveTimer); return; }
+      if (action === 'timer-reset') { resetTimer(); return; }
+      if (action === 'amen') { run(function () { return toggleAmen(el.getAttribute('data-id')); }); return; }
+      if (action === 'mission-pray') { run(function () { return toggleMissionPray(el.getAttribute('data-id')); }); return; }
+      // ── Phase 2 동작 ──
+      if (action === 'toggle-large-text') { toggleLargeText(); return; }
+      if (action === 'stamp') { run(function () { return toggleStamp(el.getAttribute('data-id'), today()); }); return; }
+      if (action === 'promise-stamp-day') { run(function () { return toggleStamp(el.getAttribute('data-item'), el.getAttribute('data-date')); }); return; }
+      if (action === 'promise-cal') { var calId = el.getAttribute('data-id'); ui.openCal[calId] = !ui.openCal[calId]; render(); return; }
+      if (action === 'promise-pause') { run(function () { return togglePromisePause(el.getAttribute('data-id')); }); return; }
+      if (action === 'promise-again') {
+        var pit = findPromise(el.getAttribute('data-id'));
+        if (pit) openSheet('promise', { category: pit.category, preset: pit.label, period: pit.period_type, weekdays: pit.weekdays || [] });
+        return;
+      }
+      if (action === 'open-album') { e.preventDefault(); openSheet('album', {}); return; }
+      if (action === 'album-save') { saveAlbumImage(); return; }
+      if (action === 'empathy') { run(function () { return toggleEmpathy(el.getAttribute('data-id')); }); return; }
+      if (action === 'answer-cancel') { run(function () { return cancelAnswer(el.getAttribute('data-id')); }); return; }
+      if (action === 'together-toggle') { toggleTogether(); return; }
+      if (action === 'encourage') { run(function () { return sendEncouragement(el.getAttribute('data-to-user'), el.getAttribute('data-to-name'), el.getAttribute('data-mokjang')); }); return; }
+      if (action === 'del') { run(function () { return deleteRow(el.getAttribute('data-collection'), el.getAttribute('data-id')); }); return; }
+      if (action === 'copy-invite') { copyText(el.getAttribute('data-code') || ''); return; }
+      if (action === 'leave-mokjang') { run(leaveMokjang); return; }
+      if (action === 'reset-demo') { resetDemo(); return; }
+      if (action === 'install') { doInstall(); return; }
+      if (action === 'dismiss-install') { Prefs.data.install_dismissed = true; Prefs.save(); render(); return; }
+    });
+
+    document.addEventListener('submit', function (e) {
+      var form = (e.target && e.target.closest) ? e.target.closest('form[data-form]') : null;
+      if (!form) return;
+      e.preventDefault();
+      var type = form.getAttribute('data-form');
+      if (type === 'reply') {
+        run(function () { return submitReply(form); });
+        return;
+      }
+      if (type === 'gratitude') {
+        run(function () { return submitGratitude(form); });
+        return;
+      }
+      clearSheetError();
+      submitSheet(type, form).catch(function (err) {
+        showSheetError((err && err.message) ? err.message : '저장하지 못했어요. 다시 시도해 주세요.');
+      });
+    });
+
+    document.addEventListener('change', function (e) {
+      var t = e.target;
+      // 주님과의 약속 담기 시트: 카테고리를 바꾸면 ‘무엇을 담을까요?’ 목록을 새로 그려요
+      if (t && t.name === 'category' && t.type === 'radio' && ui.sheet === 'promise') {
+        var zone = document.getElementById('promise-item-zone');
+        if (zone) zone.innerHTML = promiseItemZone(t.value, '');
+        return;
+      }
+      if (!e.target || e.target.id !== 'f-tr-photo') return;
+      var file = (e.target.files && e.target.files[0]) ? e.target.files[0] : null;
+      var box = document.getElementById('photo-preview');
+      var img = box ? box.querySelector('img') : null;
+      if (!file || !img) return;
+      try {
+        img.src = URL.createObjectURL(file);
+        box.classList.add('is-shown');
+      } catch (err) { /* 미리보기를 못 해도 저장은 됩니다 */ }
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && ui.sheet) closeSheet();
+    });
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (S && ui.tab === 'today' && !isStandalone() && !Prefs.data.install_dismissed) render();
+    });
+
+    window.addEventListener('appinstalled', function () {
+      deferredPrompt = null;
+      Prefs.data.install_dismissed = true;
+      Prefs.save();
+      render();
+    });
+  }
+
+  /* ---------- 서비스 워커(오프라인 캐시) 등록 ---------- */
+
+  function registerSW() {
+    if (!('serviceWorker' in navigator)) return;
+    var h = location.hostname;
+    var ok = location.protocol === 'https:' || h === 'localhost' || h === '127.0.0.1';
+    if (!ok) return; // 파일을 바로 두 번 클릭해 열었을 때는 localStorage로 동작
+    navigator.serviceWorker.register('./sw.js').catch(function (e) {
+      if (window.console) console.warn('서비스 워커 등록 실패(오프라인 캐시만 꺼짐):', e);
+    });
+  }
+
+  /* ---------- 첫 화면 오류 표시 ---------- */
+
+  function showBootError(err) {
+    var view = document.getElementById('view');
+    if (!view) return;
+    view.innerHTML = '<section class="card"><h2 class="section-title">앱을 불러오지 못했어요</h2>' +
+      '<p class="log-note" style="margin-top:8px">' + esc((err && err.message) || '알 수 없는 오류') + '</p>' +
+      '<p class="muted-small" style="margin-top:8px">인터넷 연결을 확인한 뒤 다시 시도해 주세요. 계속 문제가 있으면 설정(⚙)에서 저장 방식을 점검해 주세요.</p>' +
+      '<button type="button" class="btn btn-primary btn-block" style="margin-top:14px" onclick="location.reload()">다시 시도</button></section>';
+  }
+
+  /* ---------- 시작 ---------- */
+
+  async function init() {
+    Prefs.load();
+    applyPrefs();
+    timerLoad();
+
+    try {
+      var savedTab = sessionStorage.getItem(TAB_KEY);
+      if (savedTab && ['today', 'word', 'prayer', 'mokjang', 'mission'].indexOf(savedTab) >= 0) ui.tab = savedTab;
+    } catch (e) { /* ignore */ }
+
+    try {
+      S = await Storage.loadAll();
+    } catch (err) {
+      showBootError(err);
+      return;
+    }
+
+    render();
+    bindGlobal();
+    startTicker();
+    registerSW();
+
+    // 첫 방문: 공동체(교회) 이름을 아직 안 정했으면 웰컴 설정 시트를 한 번 띄웁니다 (나중에 할게요 가능)
+    if (!community() && !Prefs.data.welcome_done) {
+      openSheet('community', { mode: 'setup', welcome: '1' });
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

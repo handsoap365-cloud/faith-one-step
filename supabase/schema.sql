@@ -1,0 +1,1070 @@
+-- =============================================================================
+--  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.0)
+--  (멀티 교회 · 멀티 공동체 템플릿: 교회/모임마다 communities 행 하나로 완전히 분리)
+-- -----------------------------------------------------------------------------
+--  사용법
+--    1) https://supabase.com → 무료(Free) 프로젝트를 하나 만듭니다.
+--    2) 왼쪽 메뉴 SQL Editor → New query → 이 파일 전체를 붙여넣고 [Run].
+--       (여러 번 실행해도 안전하도록 만들었습니다. 1차만 이미 실행한 프로젝트에도 그대로 다시 실행하면
+--        2차 컬럼·표·정책이 빠진 것만 더해집니다.)
+--    3) Authentication → Sign In / Providers → Anonymous sign-ins 를 켭니다.
+--    4) Project Settings → API 의 Project URL 과 anon public key 를 복사해
+--       app.js 의 APP_CONFIG.storage 에 넣고 driver 를 'supabase' 로 바꿉니다.
+--
+--  구조
+--    communities (교회·공동체: 이름, 소그룹 부르는 이름(목장/구역/셀/소그룹), 초대코드, 공식 링크)
+--      └─ mokjangs (소그룹 방: 목장·구역·셀·소그룹)  └─ profiles.community_id (내가 속한 공동체)
+--           └─ mokjang_members, 기도·필사·선교·찬양·라이브 링크 …
+--      └─ 2차: promise_items(주님과의 약속) · stamp_logs(참 잘했어요 도장) · gratitude_notes(오늘 한 줄)
+--              encouragement_notes(몰래 응원 쪽지) · prayer_empathy(저도 그랬어요) · reflections(회고, 선택)
+--
+--  ⚠ 보안의 핵심은 아래 RLS(Row Level Security) 정책입니다.
+--     · '나만 보기(private)' 기도 제목은 본인만 읽을 수 있습니다.
+--     · '우리 목장(mokjang)' 기도 제목·나눔은 같은 목장 식구만 읽을 수 있습니다.
+--     · '함께 기도(public)' 는 '같은 공동체(교회)'의 로그인한 성도에게만 공개됩니다.
+--     · 주님과의 약속(promise_items) · 도장(stamp_logs) · 오늘 한 줄(gratitude_notes) · 회고(reflections)는
+--       철저히 본인(user_id = auth.uid())만 읽고 씁니다. 순위표·공개 도장판은 없습니다.
+--     · 기도 응답(answered_at · answered_note)은 기존 prayer_requests 행의 컬럼이라
+--       원래 공개 범위(visibility)와 RLS 를 그대로 따릅니다. 응답 저장·취소는 글쓴이 본인만.
+--     · 몰래 응원 쪽지(encouragement_notes)는 보낸 사람과 받은 사람만 읽습니다.
+--     · 모든 글은 community_id 로 격리되어 다른 교회·공동체에서는 보이지 않습니다.
+--     · 초대코드 조회·공동체/목장 생성은 SECURITY DEFINER 함수로만 가능해서,
+--       초대코드 목록이 밖으로 새지 않습니다.
+--     · 후원 계좌번호를 담을 칸 자체가 없습니다(공식 안내 링크 official_url 만 저장).
+--     · 성경 본문을 담는 칸은 없습니다(책·장·절 메모와 대한성서공회 공식 링크만).
+-- =============================================================================
+
+-- -----------------------------------------------------------------------------
+-- 0. 확장
+-- -----------------------------------------------------------------------------
+create extension if not exists "pgcrypto";
+
+-- -----------------------------------------------------------------------------
+-- 1. 테이블 (컬렉션 이름 = app.js 의 COLLECTIONS 와 1:1)
+-- -----------------------------------------------------------------------------
+
+-- 최상위: 교회·공동체 (교회마다 독립된 공간)
+create table if not exists public.communities (
+  id                 uuid primary key default gen_random_uuid(),
+  name               text not null check (char_length(trim(name)) between 1 and 60),
+  group_label        text not null default '목장' check (group_label in ('목장','구역','셀','소그룹')),
+  invite_code        text not null unique,                 -- 교회 성도가 공동체에 들어올 때 쓰는 초대코드
+  church_youtube_url text not null default '' check (church_youtube_url = '' or church_youtube_url ~* '^https?://'),
+  church_website_url text not null default '' check (church_website_url = '' or church_website_url ~* '^https?://'),
+  is_sample          boolean not null default false,
+  is_demo            boolean not null default false,
+  created_at         timestamptz not null default now()
+);
+
+-- 소그룹 방 (목장 / 구역 / 셀 / 소그룹) — 반드시 하나의 공동체에 속합니다
+create table if not exists public.mokjangs (
+  id           uuid primary key default gen_random_uuid(),
+  community_id uuid not null references public.communities(id) on delete cascade,
+  name         text not null,
+  description  text not null default '',
+  invite_code  text not null unique,
+  owner_id     uuid references auth.users(id) on delete set null,
+  is_demo      boolean not null default false,
+  is_sample    boolean not null default false,
+  created_at   timestamptz not null default now()
+);
+
+-- 내 프로필 (auth.users 1명당 1행) — community_id 가 '내가 속한 교회·공동체'
+create table if not exists public.profiles (
+  id           uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null default '',
+  community_id uuid references public.communities(id) on delete set null,
+  role         text not null default 'member' check (role in ('member','leader')),
+  mokjang_id   uuid references public.mokjangs(id) on delete set null,  -- 지금 들어와 있는 소그룹 방
+  created_at   timestamptz not null default now()
+);
+
+-- 소그룹 방 멤버
+create table if not exists public.mokjang_members (
+  id           uuid primary key default gen_random_uuid(),
+  mokjang_id   uuid not null references public.mokjangs(id) on delete cascade,
+  user_id      uuid not null references auth.users(id) on delete cascade,
+  display_name text not null default '',
+  role         text not null default 'member' check (role in ('leader','member')),
+  is_sample    boolean not null default false,
+  created_at   timestamptz not null default now(),
+  unique (mokjang_id, user_id)
+);
+
+-- 성경 읽기 기록 (본문은 저장하지 않음! 책·장·메모만)
+create table if not exists public.bible_logs (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  log_date    date not null default current_date,
+  testament   text not null default 'old' check (testament in ('old','new')),
+  book        text not null,
+  chapter     integer not null check (chapter between 1 and 200),
+  verse_range text not null default '',
+  completed   boolean not null default true,
+  reflection  text not null default '',
+  is_sample   boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+
+-- 필사 기록 (사진은 파일 이름만 기록 → Phase 2에서 Supabase Storage에 올린 주소를 photo_url에)
+create table if not exists public.transcription_logs (
+  id               uuid primary key default gen_random_uuid(),
+  user_id          uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  author_name      text not null default '',
+  log_date         date not null default current_date,
+  verse_ref        text not null,
+  memo             text not null default '',
+  photo_name       text not null default '',
+  photo_url        text,
+  share_to_mokjang boolean not null default false,
+  mokjang_id       uuid references public.mokjangs(id) on delete set null,
+  is_sample        boolean not null default false,
+  created_at       timestamptz not null default now()
+);
+
+-- 기도 타이머 세션
+create table if not exists public.prayer_sessions (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  session_date date not null default current_date,
+  seconds      integer not null check (seconds >= 0),
+  goal_seconds integer not null default 0,
+  created_at   timestamptz not null default now()
+);
+
+-- 기도 제목 (공개 범위: private / mokjang / public) — 공동체 단위로 격리
+create table if not exists public.prayer_requests (
+  id            uuid primary key default gen_random_uuid(),
+  community_id  uuid not null references public.communities(id) on delete cascade,
+  user_id       uuid references auth.users(id) on delete cascade,
+  author_name   text not null default '',
+  mokjang_id    uuid references public.mokjangs(id) on delete cascade,
+  visibility    text not null default 'private' check (visibility in ('private','mokjang','public')),
+  title         text not null default '',
+  body          text not null,
+  verse_ref     text not null default '',                 -- 2차: 붙든 말씀 구절 표기(예: 시편 23:1) — 본문이 아니라 표기만
+  is_answered   boolean not null default false,
+  answered_at   date,                                     -- 2차: 응답 날짜 (null 허용)
+  answered_note text not null default '',                 -- 2차: 짧은 감사 한마디(160자 이내 권장)
+  is_sample     boolean not null default false,
+  created_at    timestamptz not null default now(),
+  -- 비공개·공개 글에는 목장 id 가 없어야 하고, 목장 글에는 목장 id 가 반드시 있어야 합니다.
+  constraint prayer_private_no_mokjang check (visibility <> 'private' or mokjang_id is null),
+  constraint prayer_public_no_mokjang  check (visibility <> 'public'  or mokjang_id is null),
+  constraint prayer_mokjang_needs_id   check (visibility <> 'mokjang' or mokjang_id is not null)
+);
+
+-- '아멘 · 함께 기도했어요' (사용자당 기도 제목 1개에 1번)
+create table if not exists public.prayer_amens (
+  id         uuid primary key default gen_random_uuid(),
+  prayer_id  uuid not null references public.prayer_requests(id) on delete cascade,
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (prayer_id, user_id)
+);
+
+-- 짧은 위로 한마디
+create table if not exists public.prayer_replies (
+  id          uuid primary key default gen_random_uuid(),
+  prayer_id   uuid not null references public.prayer_requests(id) on delete cascade,
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  author_name text not null default '',
+  body        text not null check (char_length(body) <= 160),
+  is_sample   boolean not null default false,
+  created_at  timestamptz not null default now()
+);
+
+-- 선교 소식 (계좌번호 칸 없음 — 공식 안내 링크만) — 공동체 단위
+create table if not exists public.mission_updates (
+  id              uuid primary key default gen_random_uuid(),
+  community_id    uuid not null references public.communities(id) on delete cascade,
+  user_id         uuid references auth.users(id) on delete set null,
+  title           text not null,
+  field_name      text not null default '',
+  missionary_name text not null default '',
+  body            text not null,
+  update_date     date not null default current_date,
+  official_url    text not null default '' check (official_url = '' or official_url ~* '^https?://'),
+  is_sample       boolean not null default false,
+  created_at      timestamptz not null default now()
+);
+
+-- 선교지를 위한 '기도 후원하기' (돈 아님 — 함께 기도 버튼)
+create table if not exists public.mission_prayers (
+  id         uuid primary key default gen_random_uuid(),
+  mission_id uuid not null references public.mission_updates(id) on delete cascade,
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  created_at timestamptz default now(),
+  unique (mission_id, user_id)
+);
+
+-- 찬양 · 힐링보이스 (유튜브 공식 링크만, 음원 파일 없음) — 공동체 단위
+create table if not exists public.worship_links (
+  id           uuid primary key default gen_random_uuid(),
+  community_id uuid not null references public.communities(id) on delete cascade,
+  user_id      uuid references auth.users(id) on delete set null,
+  title        text not null,
+  category     text not null default '찬양' check (category in ('찬양','힐링보이스','설교')),
+  youtube_id   text not null check (youtube_id ~ '^[A-Za-z0-9_-]{11}$'),
+  youtube_url  text not null check (youtube_url ~* '^https://'),
+  channel_name text not null default '',
+  note         text not null default '',
+  is_sample    boolean not null default false,
+  created_at   timestamptz not null default now()
+);
+
+-- 라이브 · 모임 링크 (mokjang_id 가 null 이면 공동체 전체) — 공동체 단위
+create table if not exists public.study_links (
+  id            uuid primary key default gen_random_uuid(),
+  community_id  uuid not null references public.communities(id) on delete cascade,
+  user_id       uuid references auth.users(id) on delete set null,
+  mokjang_id    uuid references public.mokjangs(id) on delete cascade,
+  title         text not null,
+  url           text not null check (url ~* '^https?://'),
+  schedule_note text not null default '',
+  is_sample     boolean not null default false,
+  created_at    timestamptz not null default now()
+);
+
+-- -----------------------------------------------------------------------------
+-- 1-b. Phase 2 테이블 · 컬럼 (1차 스키마를 이미 실행한 프로젝트에도 안전하게 더해집니다)
+-- -----------------------------------------------------------------------------
+
+-- 1차 prayer_requests 에 더하는 2차 컬럼 (이미 있으면 넘어갑니다)
+--   · answered_at : 응답 날짜 (기도 응답 · 기도 응답 보관함)
+--   · verse_ref   : 붙든 말씀 구절 표기(책·장·절만, 성경 본문은 저장하지 않음)
+alter table public.prayer_requests add column if not exists answered_at date;
+alter table public.prayer_requests add column if not exists verse_ref text not null default '';
+
+-- 주님과의 약속 — 내가 고른 신앙 항목을 기간과 함께 담아 내 홈에 펼쳐 두는 ‘장바구니’
+-- (철저히 나만 보기: 아래 RLS 가 user_id = auth.uid() 만 허용합니다)
+create table if not exists public.promise_items (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  community_id uuid references public.communities(id) on delete set null,
+  category     text not null check (category in ('word','transcribe','prayer','dawn','worship','evangelism','serve','custom')),
+  label        text not null check (char_length(trim(label)) between 1 and 60),
+  period_type  text not null default 'year' check (period_type in ('day','week','month','year')),
+  start_date   date not null,
+  end_date     date not null,
+  weekdays     smallint[] not null default '{}',           -- 0=일 … 6=토 (안 정하면 빈 배열)
+  target_count integer check (target_count is null or target_count >= 0),
+  is_active    boolean not null default true,
+  is_paused    boolean not null default false,             -- 잠시 쉬기 (기록은 그대로 남음)
+  is_sample    boolean not null default false,
+  created_at   timestamptz not null default now(),
+  constraint promise_period_ok check (end_date >= start_date),
+  constraint promise_weekdays_ok check (weekdays <@ array[0,1,2,3,4,5,6]::smallint[])
+);
+
+-- ‘⭕ 참 잘했어요’ 도장 — 하루 한 번, 같은 칸을 다시 누르면 취소 (item_id + stamped_on 유일)
+create table if not exists public.stamp_logs (
+  id         uuid primary key default gen_random_uuid(),
+  item_id    uuid not null references public.promise_items(id) on delete cascade,
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  stamped_on date not null default current_date,
+  thank_note text not null default '' check (char_length(thank_note) <= 200),
+  created_at timestamptz not null default now(),
+  unique (item_id, stamped_on)
+);
+
+-- 🌿 오늘 한 줄 — 날짜별 감사 한 줄 (하루에 한 줄, 고쳐 쓰기 가능)
+create table if not exists public.gratitude_notes (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  note_date  date not null default current_date,
+  body       text not null check (char_length(trim(body)) between 1 and 200),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, note_date)
+);
+
+-- 💌 몰래 응원 쪽지 — 보낸 사람과 받은 사람만 조용히 보는 ‘오늘 기도했어요’ 한마디
+create table if not exists public.encouragement_notes (
+  id           uuid primary key default gen_random_uuid(),
+  community_id uuid references public.communities(id) on delete set null,
+  mokjang_id   uuid references public.mokjangs(id) on delete set null,
+  from_user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  from_name    text not null default '',
+  to_user_id   uuid references auth.users(id) on delete cascade,
+  to_name      text not null default '',
+  body         text not null check (char_length(body) between 1 and 200),
+  is_sample    boolean not null default false,
+  created_at   timestamptz not null default now()
+);
+
+-- 🤍 저도 그랬어요 · 같이 기도해요 — 볼 수 있는 기도 제목에만 남기는 공감 한 마디
+create table if not exists public.prayer_empathy (
+  id         uuid primary key default gen_random_uuid(),
+  prayer_id  uuid not null references public.prayer_requests(id) on delete cascade,
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  kind       text not null default 'me_too' check (kind in ('me_too','praying')),
+  is_sample  boolean not null default false,
+  created_at timestamptz not null default now(),
+  unique (prayer_id, user_id, kind)
+);
+
+-- 나의 변화 돌아보기(월말·연말 회고) — 아직 화면은 2차 후반에 쓰지만 자리는 미리 만들어 둡니다 (본인만)
+create table if not exists public.reflections (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  kind       text not null default 'monthly' check (kind in ('monthly','yearly')),
+  period_key text not null,                                -- 예: '2027-01' / '2027'
+  body       text not null default '' check (char_length(body) <= 1000),
+  created_at timestamptz not null default now(),
+  unique (user_id, kind, period_key)
+);
+
+-- -----------------------------------------------------------------------------
+-- 2. 인덱스
+-- -----------------------------------------------------------------------------
+create index if not exists idx_mokjangs_community      on public.mokjangs (community_id);
+create index if not exists idx_profiles_community      on public.profiles (community_id);
+create index if not exists idx_prayer_requests_comm    on public.prayer_requests (community_id, visibility, mokjang_id, created_at desc);
+create index if not exists idx_prayer_requests_user    on public.prayer_requests (user_id);
+create index if not exists idx_prayer_amens_prayer     on public.prayer_amens (prayer_id);
+create index if not exists idx_prayer_replies_prayer   on public.prayer_replies (prayer_id);
+create index if not exists idx_bible_logs_user_date    on public.bible_logs (user_id, log_date desc);
+create index if not exists idx_trans_logs_user_date    on public.transcription_logs (user_id, log_date desc);
+create index if not exists idx_trans_logs_mokjang      on public.transcription_logs (mokjang_id, created_at desc);
+create index if not exists idx_prayer_sessions_user    on public.prayer_sessions (user_id, session_date desc);
+create index if not exists idx_mokjang_members_user    on public.mokjang_members (user_id);
+create index if not exists idx_mission_updates_comm    on public.mission_updates (community_id, update_date desc);
+create index if not exists idx_mission_prayers_mission on public.mission_prayers (mission_id);
+create index if not exists idx_worship_links_comm      on public.worship_links (community_id, created_at desc);
+create index if not exists idx_study_links_comm        on public.study_links (community_id, mokjang_id);
+-- Phase 2
+create index if not exists idx_promise_items_user      on public.promise_items (user_id, is_paused, end_date);
+create index if not exists idx_stamp_logs_user_date    on public.stamp_logs (user_id, stamped_on desc);
+create index if not exists idx_stamp_logs_item_date    on public.stamp_logs (item_id, stamped_on);
+create index if not exists idx_gratitude_user_date     on public.gratitude_notes (user_id, note_date desc);
+create index if not exists idx_encourage_to_user       on public.encouragement_notes (to_user_id, created_at desc);
+create index if not exists idx_encourage_from_user     on public.encouragement_notes (from_user_id, created_at desc);
+create index if not exists idx_prayer_empathy_prayer   on public.prayer_empathy (prayer_id);
+create index if not exists idx_prayer_requests_answer  on public.prayer_requests (community_id, answered_at desc) where answered_at is not null;
+create index if not exists idx_reflections_user        on public.reflections (user_id, kind, period_key);
+
+-- -----------------------------------------------------------------------------
+-- 3. 도우미 함수 (SECURITY DEFINER = RLS 를 건너뛰고 '예/아니오'만 돌려줌)
+-- -----------------------------------------------------------------------------
+
+-- 내가 속한 공동체(교회) id
+create or replace function public.my_community_id()
+returns uuid
+language sql stable security definer set search_path = public
+as $$
+  select community_id from public.profiles where id = auth.uid();
+$$;
+
+-- 내가 이 소그룹 방의 멤버인가?
+create or replace function public.is_mokjang_member(mj uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.mokjang_members mm
+    where mm.mokjang_id = mj and mm.user_id = auth.uid()
+  );
+$$;
+
+-- 내가 목자(leader)인가?
+create or replace function public.is_leader()
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.profiles p
+    where p.id = auth.uid() and p.role = 'leader'
+  );
+$$;
+
+-- 이 사람이 나와 같은 공동체(교회) 식구인가? (2차: 몰래 응원 쪽지 정책에 사용)
+create or replace function public.same_community(other_uid uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select other_uid is not null and exists (
+    select 1 from public.profiles p
+    where p.id = other_uid
+      and p.community_id is not null
+      and p.community_id = public.my_community_id()
+  );
+$$;
+
+-- 이 기도 제목을 내가 볼 수 있는가? (아멘·댓글 정책에 사용)
+create or replace function public.can_see_prayer(pid uuid)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.prayer_requests p
+    where p.id = pid
+      and p.community_id = public.my_community_id()
+      and (
+        p.visibility = 'public'
+        or p.user_id = auth.uid()
+        or (
+          p.visibility = 'mokjang'
+          and p.mokjang_id is not null
+          and exists (
+            select 1 from public.mokjang_members mm
+            where mm.mokjang_id = p.mokjang_id and mm.user_id = auth.uid()
+          )
+        )
+      )
+  );
+$$;
+
+-- 새 사용자가 생기면 프로필을 자동으로 만들어 줌 (role 은 항상 'member', 공동체는 아직 없음)
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  insert into public.profiles (id, display_name)
+  values (new.id, coalesce(new.raw_user_meta_data ->> 'display_name', ''))
+  on conflict (id) do nothing;
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- 프로필의 role·community_id·mokjang_id 를 앱에서 임의로 바꾸지 못하게 지킴
+create or replace function public.guard_profile_changes()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  -- SQL Editor / service_role 로 실행할 때(auth.uid() 가 null)는 허용
+  if auth.uid() is not null then
+    if new.role is distinct from old.role then
+      raise exception '역할(role)은 앱에서 바꿀 수 없어요.';
+    end if;
+    -- 공동체 이동은 save_community() / join_community_by_code() 안에서만
+    if new.community_id is distinct from old.community_id
+       and coalesce(current_setting('app.community_rpc', true), '') <> 'on' then
+      raise exception '공동체 이동은 초대코드로만 할 수 있어요.';
+    end if;
+    if new.mokjang_id is distinct from old.mokjang_id and new.mokjang_id is not null then
+      if not exists (
+        select 1 from public.mokjang_members mm
+        where mm.mokjang_id = new.mokjang_id and mm.user_id = new.id
+      ) then
+        raise exception '이미 참여한 소그룹으로만 바꿀 수 있어요.';
+      end if;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists guard_profile_changes on public.profiles;
+create trigger guard_profile_changes
+  before update on public.profiles
+  for each row execute function public.guard_profile_changes();
+
+-- -----------------------------------------------------------------------------
+-- 4. 공동체 · 소그룹 함수들 (앱에서 rpc 로 호출, SECURITY DEFINER)
+--    ※ communities·mokjangs·mokjang_members 에는 '직접 insert' 정책이 없습니다.
+--       그래서 초대코드 목록은 아무에게도 새지 않고, 초대코드를 아는 사람만 들어옵니다.
+-- -----------------------------------------------------------------------------
+
+-- 우리 교회·공동체 이름 / 소그룹 부르는 이름 / 공식 링크 저장
+--   · 아직 공동체가 없으면 → 새 공동체를 만들고 초대코드를 발급합니다.
+--   · 이미 공동체가 있으면 → 이름·소그룹 이름·링크만 고칩니다.
+create or replace function public.save_community(
+  p_name         text,
+  p_group_label  text default '목장',
+  p_youtube_url  text default '',
+  p_website_url  text default ''
+)
+returns public.communities
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_id    uuid;
+  v_code  text;
+  v_label text;
+  v_yt    text;
+  v_web   text;
+  v_c     public.communities;
+  v_guard integer := 0;
+begin
+  if auth.uid() is null then
+    raise exception '로그인이 필요해요.';
+  end if;
+  if char_length(trim(coalesce(p_name, ''))) = 0 then
+    raise exception '공동체 이름을 적어 주세요.';
+  end if;
+  if char_length(trim(p_name)) > 60 then
+    raise exception '공동체 이름은 60자 이내로 적어 주세요.';
+  end if;
+
+  v_label := coalesce(nullif(trim(coalesce(p_group_label, '')), ''), '목장');
+  if v_label not in ('목장', '구역', '셀', '소그룹') then
+    raise exception '소그룹 이름은 목장·구역·셀·소그룹 중에서 골라 주세요.';
+  end if;
+
+  v_yt  := trim(coalesce(p_youtube_url, ''));
+  v_web := trim(coalesce(p_website_url, ''));
+  if v_yt <> '' and v_yt !~* '^https?://[^\s]+$' then
+    raise exception '유튜브 주소는 https:// 또는 http:// 로 시작해야 해요.';
+  end if;
+  if v_web <> '' and v_web !~* '^https?://[^\s]+$' then
+    raise exception '홈페이지 주소는 https:// 또는 http:// 로 시작해야 해요.';
+  end if;
+
+  select community_id into v_id from public.profiles where id = auth.uid();
+
+  if v_id is not null then
+    update public.communities
+       set name = trim(p_name),
+           group_label = v_label,
+           church_youtube_url = v_yt,
+           church_website_url = v_web
+     where id = v_id
+     returning * into v_c;
+    return v_c;
+  end if;
+
+  loop
+    v_code := 'CM-' || upper(substr(md5(random()::text || clock_timestamp()::text), 1, 5));
+    exit when not exists (select 1 from public.communities where invite_code = v_code);
+    v_guard := v_guard + 1;
+    if v_guard > 60 then
+      raise exception '초대코드를 만들지 못했어요. 다시 시도해 주세요.';
+    end if;
+  end loop;
+
+  insert into public.communities (name, group_label, invite_code, church_youtube_url, church_website_url)
+  values (trim(p_name), v_label, v_code, v_yt, v_web)
+  returning * into v_c;
+
+  perform set_config('app.community_rpc', 'on', true);
+  update public.profiles set community_id = v_c.id, mokjang_id = null where id = auth.uid();
+
+  return v_c;
+end;
+$$;
+
+-- 공동체 초대코드로 참여 (교회 성도가 처음 들어올 때)
+create or replace function public.join_community_by_code(p_code text)
+returns public.communities
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_c public.communities;
+begin
+  if auth.uid() is null then
+    raise exception '로그인이 필요해요.';
+  end if;
+
+  select * into v_c from public.communities
+  where upper(invite_code) = upper(trim(coalesce(p_code, '')));
+  if not found then
+    raise exception '그 초대코드의 공동체를 찾지 못했어요.';
+  end if;
+
+  perform set_config('app.community_rpc', 'on', true);
+  update public.profiles set community_id = v_c.id, mokjang_id = null where id = auth.uid();
+
+  return v_c;
+end;
+$$;
+
+-- 소그룹 방(목장·구역·셀·소그룹) 만들기 — 내 공동체 안에서만
+create or replace function public.create_mokjang(p_name text, p_description text default '')
+returns public.mokjangs
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_cid   uuid;
+  v_code  text;
+  v_m     public.mokjangs;
+  v_name  text;
+  v_guard integer := 0;
+begin
+  if auth.uid() is null then
+    raise exception '로그인이 필요해요.';
+  end if;
+
+  v_cid := public.my_community_id();
+  if v_cid is null then
+    raise exception '먼저 우리 교회·공동체 이름을 정해 주세요.';
+  end if;
+  if coalesce(trim(p_name), '') = '' then
+    raise exception '이름을 적어 주세요.';
+  end if;
+
+  loop
+    v_code := 'MJ-' || upper(substr(md5(random()::text || clock_timestamp()::text), 1, 4));
+    exit when not exists (select 1 from public.mokjangs where invite_code = v_code);
+    v_guard := v_guard + 1;
+    if v_guard > 60 then
+      raise exception '초대코드를 만들지 못했어요. 다시 시도해 주세요.';
+    end if;
+  end loop;
+
+  insert into public.mokjangs (community_id, name, description, invite_code, owner_id)
+  values (v_cid, trim(p_name), coalesce(p_description, ''), v_code, auth.uid())
+  returning * into v_m;
+
+  select coalesce(nullif(display_name, ''), '성도') into v_name
+  from public.profiles where id = auth.uid();
+
+  insert into public.mokjang_members (mokjang_id, user_id, display_name, role)
+  values (v_m.id, auth.uid(), coalesce(v_name, '성도'), 'leader')
+  on conflict (mokjang_id, user_id) do nothing;
+
+  update public.profiles set mokjang_id = v_m.id where id = auth.uid();
+
+  return v_m;
+end;
+$$;
+
+-- 소그룹 초대코드로 참여 — '같은 공동체'의 방만 들어갈 수 있습니다
+create or replace function public.join_mokjang_by_code(p_code text)
+returns public.mokjangs
+language plpgsql security definer set search_path = public
+as $$
+declare
+  v_cid  uuid;
+  v_m    public.mokjangs;
+  v_name text;
+begin
+  if auth.uid() is null then
+    raise exception '로그인이 필요해요.';
+  end if;
+
+  v_cid := public.my_community_id();
+  if v_cid is null then
+    raise exception '먼저 우리 교회·공동체에 참여해 주세요.';
+  end if;
+
+  select * into v_m from public.mokjangs
+  where upper(invite_code) = upper(trim(coalesce(p_code, '')))
+    and community_id = v_cid;
+  if not found then
+    raise exception '그 초대코드의 방을 찾지 못했어요.';
+  end if;
+
+  select coalesce(nullif(display_name, ''), '성도') into v_name
+  from public.profiles where id = auth.uid();
+
+  insert into public.mokjang_members (mokjang_id, user_id, display_name, role)
+  values (v_m.id, auth.uid(), coalesce(v_name, '성도'), 'member')
+  on conflict (mokjang_id, user_id) do nothing;
+
+  update public.profiles set mokjang_id = v_m.id where id = auth.uid();
+
+  return v_m;
+end;
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 5. RLS 켜기 (모든 테이블)
+-- -----------------------------------------------------------------------------
+alter table public.communities          enable row level security;
+alter table public.mokjangs             enable row level security;
+alter table public.profiles             enable row level security;
+alter table public.mokjang_members      enable row level security;
+alter table public.bible_logs           enable row level security;
+alter table public.transcription_logs   enable row level security;
+alter table public.prayer_sessions      enable row level security;
+alter table public.prayer_requests      enable row level security;
+alter table public.prayer_amens         enable row level security;
+alter table public.prayer_replies       enable row level security;
+alter table public.mission_updates      enable row level security;
+alter table public.mission_prayers      enable row level security;
+alter table public.worship_links        enable row level security;
+alter table public.study_links          enable row level security;
+-- Phase 2
+alter table public.promise_items        enable row level security;
+alter table public.stamp_logs           enable row level security;
+alter table public.gratitude_notes      enable row level security;
+alter table public.encouragement_notes  enable row level security;
+alter table public.prayer_empathy       enable row level security;
+alter table public.reflections          enable row level security;
+
+-- -----------------------------------------------------------------------------
+-- 6. RLS 정책
+--    (Supabase 는 기본적으로 anon 에게 권한을 주므로, 아래 정책은 모두 'to authenticated' 로 제한)
+-- -----------------------------------------------------------------------------
+
+-- ---------- communities : 내 공동체만 조회, 내 공동체의 이름·소그룹 이름·링크만 수정 ----------
+drop policy if exists communities_select_mine on public.communities;
+create policy communities_select_mine on public.communities
+  for select to authenticated using (id = public.my_community_id());
+
+drop policy if exists communities_update_mine on public.communities;
+create policy communities_update_mine on public.communities
+  for update to authenticated
+  using (id = public.my_community_id())
+  with check (
+    id = public.my_community_id()
+    and char_length(trim(name)) between 1 and 60
+    and group_label in ('목장','구역','셀','소그룹')
+    and (church_youtube_url = '' or church_youtube_url ~* '^https?://')
+    and (church_website_url = '' or church_website_url ~* '^https?://')
+  );
+-- insert/delete 정책 없음 → 공동체 생성은 save_community(), 참여는 join_community_by_code() 로만
+
+-- ---------- profiles : 내 것만 읽고/내 것만 수정 ----------
+drop policy if exists profiles_select_own on public.profiles;
+create policy profiles_select_own on public.profiles
+  for select to authenticated using (id = auth.uid());
+
+drop policy if exists profiles_update_own on public.profiles;
+create policy profiles_update_own on public.profiles
+  for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+-- insert 정책 없음: 프로필은 handle_new_user 트리거가 만들고, role·community_id·mokjang_id 는 트리거가 지킵니다.
+
+-- ---------- mokjangs : 방 멤버만 조회, 방장(owner)만 이름·소개 수정 ----------
+drop policy if exists mokjangs_select_member on public.mokjangs;
+create policy mokjangs_select_member on public.mokjangs
+  for select to authenticated using (public.is_mokjang_member(id));
+
+drop policy if exists mokjangs_update_owner on public.mokjangs;
+create policy mokjangs_update_owner on public.mokjangs
+  for update to authenticated
+  using (owner_id = auth.uid())
+  with check (owner_id = auth.uid());
+-- insert/delete 정책 없음 → create_mokjang() 함수로만 생성합니다.
+
+-- ---------- mokjang_members : 같은 방 식구만 조회, 나가기는 본인만 ----------
+drop policy if exists mm_select_same_mokjang on public.mokjang_members;
+create policy mm_select_same_mokjang on public.mokjang_members
+  for select to authenticated using (public.is_mokjang_member(mokjang_id));
+
+drop policy if exists mm_delete_own on public.mokjang_members;
+create policy mm_delete_own on public.mokjang_members
+  for delete to authenticated using (user_id = auth.uid());
+-- insert 는 join_mokjang_by_code() / create_mokjang() 함수만
+
+-- ---------- bible_logs : 철저히 본인만 ----------
+drop policy if exists bible_logs_owner_all on public.bible_logs;
+create policy bible_logs_owner_all on public.bible_logs
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- ---------- prayer_sessions : 철저히 본인만 ----------
+drop policy if exists prayer_sessions_owner_all on public.prayer_sessions;
+create policy prayer_sessions_owner_all on public.prayer_sessions
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- ---------- transcription_logs : 내 글 + (방에 나눈 글은 같은 방 식구만) ----------
+drop policy if exists trans_select_own_or_shared on public.transcription_logs;
+create policy trans_select_own_or_shared on public.transcription_logs
+  for select to authenticated
+  using (
+    user_id = auth.uid()
+    or (share_to_mokjang = true and mokjang_id is not null and public.is_mokjang_member(mokjang_id))
+  );
+
+drop policy if exists trans_insert_own on public.transcription_logs;
+create policy trans_insert_own on public.transcription_logs
+  for insert to authenticated
+  with check (
+    user_id = auth.uid()
+    and (share_to_mokjang = false or (mokjang_id is not null and public.is_mokjang_member(mokjang_id)))
+  );
+
+drop policy if exists trans_update_own on public.transcription_logs;
+create policy trans_update_own on public.transcription_logs
+  for update to authenticated
+  using (user_id = auth.uid())
+  with check (
+    user_id = auth.uid()
+    and (share_to_mokjang = false or (mokjang_id is not null and public.is_mokjang_member(mokjang_id)))
+  );
+
+drop policy if exists trans_delete_own on public.transcription_logs;
+create policy trans_delete_own on public.transcription_logs
+  for delete to authenticated using (user_id = auth.uid());
+
+-- ---------- prayer_requests : 같은 공동체 안에서만 (비공개=나만 / 목장=같은 방만 / 공개=공동체 모두) ----------
+drop policy if exists prayer_select_visible on public.prayer_requests;
+create policy prayer_select_visible on public.prayer_requests
+  for select to authenticated
+  using (
+    community_id = public.my_community_id()
+    and (
+      visibility = 'public'
+      or user_id = auth.uid()
+      or (visibility = 'mokjang' and mokjang_id is not null and public.is_mokjang_member(mokjang_id))
+    )
+  );
+
+drop policy if exists prayer_insert_own on public.prayer_requests;
+create policy prayer_insert_own on public.prayer_requests
+  for insert to authenticated
+  with check (
+    community_id = public.my_community_id()
+    and user_id = auth.uid()
+    and (
+      visibility = 'private'
+      or visibility = 'public'
+      or (visibility = 'mokjang' and mokjang_id is not null and public.is_mokjang_member(mokjang_id))
+    )
+  );
+
+drop policy if exists prayer_update_own on public.prayer_requests;
+create policy prayer_update_own on public.prayer_requests
+  for update to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid() and community_id = public.my_community_id());
+
+drop policy if exists prayer_delete_own on public.prayer_requests;
+create policy prayer_delete_own on public.prayer_requests
+  for delete to authenticated using (user_id = auth.uid());
+
+-- ---------- prayer_amens : 볼 수 있는 기도 제목에만 '아멘' ----------
+drop policy if exists amen_select_visible on public.prayer_amens;
+create policy amen_select_visible on public.prayer_amens
+  for select to authenticated using (public.can_see_prayer(prayer_id));
+
+drop policy if exists amen_insert_own on public.prayer_amens;
+create policy amen_insert_own on public.prayer_amens
+  for insert to authenticated
+  with check (user_id = auth.uid() and public.can_see_prayer(prayer_id));
+
+drop policy if exists amen_delete_own on public.prayer_amens;
+create policy amen_delete_own on public.prayer_amens
+  for delete to authenticated using (user_id = auth.uid());
+
+-- ---------- prayer_replies : 볼 수 있는 기도 제목에만 짧은 위로 한마디 ----------
+drop policy if exists reply_select_visible on public.prayer_replies;
+create policy reply_select_visible on public.prayer_replies
+  for select to authenticated using (public.can_see_prayer(prayer_id));
+
+drop policy if exists reply_insert_own on public.prayer_replies;
+create policy reply_insert_own on public.prayer_replies
+  for insert to authenticated
+  with check (user_id = auth.uid() and public.can_see_prayer(prayer_id));
+
+drop policy if exists reply_delete_own on public.prayer_replies;
+create policy reply_delete_own on public.prayer_replies
+  for delete to authenticated using (user_id = auth.uid() or public.is_leader());
+
+-- ---------- mission_updates : 내 공동체 것만 조회, 내 글만 수정·삭제(목자는 전체 가능) ----------
+drop policy if exists mission_select_comm on public.mission_updates;
+create policy mission_select_comm on public.mission_updates
+  for select to authenticated using (community_id = public.my_community_id());
+
+drop policy if exists mission_insert_own on public.mission_updates;
+create policy mission_insert_own on public.mission_updates
+  for insert to authenticated
+  with check (community_id = public.my_community_id() and user_id = auth.uid());
+
+drop policy if exists mission_update_own_or_leader on public.mission_updates;
+create policy mission_update_own_or_leader on public.mission_updates
+  for update to authenticated
+  using (community_id = public.my_community_id() and (user_id = auth.uid() or public.is_leader()))
+  with check (community_id = public.my_community_id() and (user_id = auth.uid() or public.is_leader()));
+
+drop policy if exists mission_delete_own_or_leader on public.mission_updates;
+create policy mission_delete_own_or_leader on public.mission_updates
+  for delete to authenticated
+  using (community_id = public.my_community_id() and (user_id = auth.uid() or public.is_leader()));
+
+-- ---------- mission_prayers : '기도 후원하기' (같은 공동체 선교 소식에만) ----------
+drop policy if exists mission_prayers_select on public.mission_prayers;
+create policy mission_prayers_select on public.mission_prayers
+  for select to authenticated
+  using (exists (
+    select 1 from public.mission_updates m
+    where m.id = mission_id and m.community_id = public.my_community_id()
+  ));
+
+drop policy if exists mission_prayers_insert_own on public.mission_prayers;
+create policy mission_prayers_insert_own on public.mission_prayers
+  for insert to authenticated
+  with check (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.mission_updates m
+      where m.id = mission_id and m.community_id = public.my_community_id()
+    )
+  );
+
+drop policy if exists mission_prayers_delete_own on public.mission_prayers;
+create policy mission_prayers_delete_own on public.mission_prayers
+  for delete to authenticated using (user_id = auth.uid());
+
+-- ---------- worship_links : 내 공동체 것만 조회·추가, 내 글만 삭제(목자는 전체 삭제) ----------
+drop policy if exists worship_select_comm on public.worship_links;
+create policy worship_select_comm on public.worship_links
+  for select to authenticated using (community_id = public.my_community_id());
+
+drop policy if exists worship_insert_own on public.worship_links;
+create policy worship_insert_own on public.worship_links
+  for insert to authenticated
+  with check (community_id = public.my_community_id() and user_id = auth.uid());
+
+drop policy if exists worship_delete_own_or_leader on public.worship_links;
+create policy worship_delete_own_or_leader on public.worship_links
+  for delete to authenticated
+  using (community_id = public.my_community_id() and (user_id = auth.uid() or public.is_leader()));
+
+-- ---------- study_links : 공동체 전체 링크 + 내 방 링크만 ----------
+drop policy if exists study_select_allowed on public.study_links;
+create policy study_select_allowed on public.study_links
+  for select to authenticated
+  using (
+    community_id = public.my_community_id()
+    and (mokjang_id is null or public.is_mokjang_member(mokjang_id))
+  );
+
+drop policy if exists study_insert_allowed on public.study_links;
+create policy study_insert_allowed on public.study_links
+  for insert to authenticated
+  with check (
+    community_id = public.my_community_id()
+    and user_id = auth.uid()
+    and (mokjang_id is null or public.is_mokjang_member(mokjang_id))
+  );
+
+drop policy if exists study_delete_own_or_leader on public.study_links;
+create policy study_delete_own_or_leader on public.study_links
+  for delete to authenticated
+  using (community_id = public.my_community_id() and (user_id = auth.uid() or public.is_leader()));
+
+-- -----------------------------------------------------------------------------
+-- 6-b. Phase 2 RLS 정책
+-- -----------------------------------------------------------------------------
+
+-- ---------- promise_items : 철저히 본인만 (주님과의 약속은 기본 나만 보기) ----------
+drop policy if exists promise_items_owner_all on public.promise_items;
+create policy promise_items_owner_all on public.promise_items
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- ---------- stamp_logs : 본인 도장만 + 내 약속(promise_items)에만 찍을 수 있음 ----------
+drop policy if exists stamp_logs_owner_all on public.stamp_logs;
+create policy stamp_logs_owner_all on public.stamp_logs
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (
+    user_id = auth.uid()
+    and exists (
+      select 1 from public.promise_items pi
+      where pi.id = item_id and pi.user_id = auth.uid()
+    )
+  );
+
+-- ---------- gratitude_notes : 철저히 본인만 (오늘 한 줄) ----------
+drop policy if exists gratitude_notes_owner_all on public.gratitude_notes;
+create policy gratitude_notes_owner_all on public.gratitude_notes
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- ---------- reflections : 철저히 본인만 (월말·연말 회고) ----------
+drop policy if exists reflections_owner_all on public.reflections;
+create policy reflections_owner_all on public.reflections
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+-- ---------- encouragement_notes : 보낸 사람과 받은 사람만 조용히 (몰래 응원 쪽지) ----------
+drop policy if exists encourage_select_parties on public.encouragement_notes;
+create policy encourage_select_parties on public.encouragement_notes
+  for select to authenticated
+  using (from_user_id = auth.uid() or to_user_id = auth.uid());
+
+drop policy if exists encourage_insert_own on public.encouragement_notes;
+create policy encourage_insert_own on public.encouragement_notes
+  for insert to authenticated
+  with check (
+    from_user_id = auth.uid()
+    and (community_id is null or community_id = public.my_community_id())
+    and (
+      to_user_id is null
+      or to_user_id = auth.uid()
+      or public.same_community(to_user_id)
+    )
+  );
+
+drop policy if exists encourage_delete_parties on public.encouragement_notes;
+create policy encourage_delete_parties on public.encouragement_notes
+  for delete to authenticated
+  using (from_user_id = auth.uid() or to_user_id = auth.uid());
+-- update 정책 없음: 보낸 쪽지는 고치지 않고, 받은 사람도 내용을 바꿀 수 없습니다.
+
+-- ---------- prayer_empathy : 볼 수 있는 기도 제목에만 ‘저도 그랬어요 · 같이 기도해요’ ----------
+drop policy if exists empathy_select_visible on public.prayer_empathy;
+create policy empathy_select_visible on public.prayer_empathy
+  for select to authenticated using (public.can_see_prayer(prayer_id));
+
+drop policy if exists empathy_insert_own on public.prayer_empathy;
+create policy empathy_insert_own on public.prayer_empathy
+  for insert to authenticated
+  with check (user_id = auth.uid() and public.can_see_prayer(prayer_id));
+
+drop policy if exists empathy_delete_own on public.prayer_empathy;
+create policy empathy_delete_own on public.prayer_empathy
+  for delete to authenticated using (user_id = auth.uid());
+
+-- ---------- prayer_requests 응답 컬럼(answered_at · answered_note) ----------
+-- 새 정책이 필요 없습니다: 응답은 같은 행의 컬럼이라 원래 visibility·RLS 를 그대로 따릅니다.
+--   · 볼 수 있는 사람 : 그 기도 제목을 볼 수 있는 사람 그대로 (private=나만 / mokjang=같은 방 / public=같은 공동체)
+--   · 응답 저장·수정·취소 : 글쓴이 본인만 (prayer_update_own 정책: user_id = auth.uid())
+--   · 응답을 기록해도 visibility 는 절대 바꾸지 않습니다.
+
+-- -----------------------------------------------------------------------------
+-- 7. 권한 정리 (anon 접근 차단 · 로그인한 성도만)
+-- -----------------------------------------------------------------------------
+revoke all on all tables in schema public from anon;
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+
+revoke all on function public.save_community(text, text, text, text) from public, anon;
+revoke all on function public.join_community_by_code(text) from public, anon;
+revoke all on function public.create_mokjang(text, text) from public, anon;
+revoke all on function public.join_mokjang_by_code(text) from public, anon;
+grant execute on function public.save_community(text, text, text, text) to authenticated;
+grant execute on function public.join_community_by_code(text) to authenticated;
+grant execute on function public.create_mokjang(text, text) to authenticated;
+grant execute on function public.join_mokjang_by_code(text) to authenticated;
+
+revoke all on function public.my_community_id() from public, anon;
+revoke all on function public.is_mokjang_member(uuid) from public, anon;
+revoke all on function public.is_leader() from public, anon;
+revoke all on function public.can_see_prayer(uuid) from public, anon;
+grant execute on function public.my_community_id() to authenticated;
+grant execute on function public.is_mokjang_member(uuid) to authenticated;
+grant execute on function public.is_leader() to authenticated;
+grant execute on function public.can_see_prayer(uuid) to authenticated;
+revoke all on function public.same_community(uuid) from public, anon;
+grant execute on function public.same_community(uuid) to authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 8. (선택) Phase 2 점검용 확인 쿼리 — 주석을 풀고 실행해 보세요
+-- -----------------------------------------------------------------------------
+-- RLS 가 켜진 테이블 목록:
+--   select tablename, rowsecurity from pg_tables where schemaname = 'public' order by tablename;
+-- 내가 만든 정책 목록:
+--   select tablename, policyname, cmd from pg_policies where schemaname = 'public' order by tablename, policyname;
+-- 첫 목자를 지정하려면 (SQL Editor 에서, 본인 auth uid 확인 후):
+--   update public.profiles set role = 'leader' where id = '<본인 auth.users id>';
+-- 공동체 확인:
+--   select c.name, c.group_label, c.invite_code, c.church_youtube_url, c.church_website_url
+--   from public.communities c join public.profiles p on p.community_id = c.id where p.id = auth.uid();
+-- 2차 표 확인 (RLS 켜짐 여부가 모두 true 여야 합니다):
+--   select tablename, rowsecurity from pg_tables
+--   where schemaname = 'public' and tablename in
+--     ('promise_items','stamp_logs','gratitude_notes','encouragement_notes','prayer_empathy','reflections')
+--   order by tablename;
+-- 2차 기도 응답 컬럼 확인:
+--   select column_name, data_type from information_schema.columns
+--   where table_schema = 'public' and table_name = 'prayer_requests'
+--     and column_name in ('answered_at','answered_note','is_answered','verse_ref');
+-- =============================================================================
