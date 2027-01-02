@@ -57,6 +57,18 @@
          · 다음 심방 날짜 + 완료 체크 · 이름·내용 검색 · pastor_visitations
        · 💡 예화 · 묵상 창고 — 제목 · 태그(쉼표) · 출처 · 내용 · 태그 칩 거르기 · 검색 · pastor_illustrations
        · 모두 🔒 나만 보기(이 기기 전용 localStorage) — supabase/schema.sql 에 owner-only RLS 표 3개 추가
+   v0.3.0에서 더한 것 (하단 탭은 그대로 5개 · 모든 역할 모드는 ⚙ 설정에서 켜고 끄기 · 기본 꺼짐)
+     · 🎶 성가대 · 찬양단 도구함 (choir_mode) — 🎵 이번 주 찬양 & 파트 연습 · 📅 연간·절기별 선곡 기록
+       · 예배 날짜 · 예배 구분 · 절기 태그 · 곡 제목 · 지휘 메모 · 연습 메모 · 파트별 연습 유튜브 링크 5개(소프라노·알토·테너·베이스·합창) · choir_songs
+       · 해 선택 ◀ ▶ · 절기 칩 거르기(전체/일반/부활절/맥추감사/추수감사/성탄절/특별) · 검색 · 📤 이번 주 찬양 공유(복사)
+     · 🏫 교회학교 교사 도구함 (school_mode) — 🔒 학생·반 기록은 이 기기 안에만 저장
+       · 부서 자유 구성(유아부~청년2부 빠른 칩 + 직접 이름·연령) · 반 · 학생 · 출석부(⭕ 출석/결석/새친구 · 요약 막대)
+       · 부서 소식 · 준비물 체크(간식·교재·준비물 기본) · 부서 기도 제목 · school_departments · school_classes · school_students · school_attendance · school_notices · school_prep
+     · 🤝 봉사부 도구함 (service_mode) — 봉사 부서 자유 구성 · 📆 주간 당번표(이번 주/다음 주 담당 · 목장·남녀선교회 로테이션 · 대타 메모 · 📤 공유)
+       · ✅ 준비물 · 인계 체크 · service_departments · service_rotations · service_checklists
+     · 📋 이번 주 예배 순서표 — 모든 성도님께 보여요(홈 요약 카드 + 목장 탭 칩). 사회·인도 · 대표기도 · 설교자+본문 3칸(개역개정 ↗) · 성가대 찬양 · 반주 · 방송·음향 · 광고·특송·메모 · 📤 주보 순서 공유 · worship_orders
+     · 🤝 모임 · 선교회 — 목장 탭 안에서 모임 종류 칩(목장·구역·셀·남선교회·여선교회·남전도회·여전도회·기타)으로 추가/이름 바꾸기/삭제 · fellowship_groups · 봉사부 당번 고르기에 자동 표시
+     · 🔗 우리 교회 SNS 바로가기 — ⚙ 설정에 유튜브 · 카카오톡 · 밴드 · 페이스북 주소(선택) → 홈 맨 아래 아이콘 알약 바 + PC 사이드바 아래 · 설정한 것만 표시
    ============================================================================ */
 (function () {
   'use strict';
@@ -77,7 +89,7 @@
     // 작은 모임 부르는 이름의 기본값 (설정에서 목장 / 구역 / 셀 / 소그룹 중 선택)
     defaultGroupLabel: '목장',
 
-    version: '0.2.9',
+    version: '0.3.0',
     phaseLabel: 'Phase 2',
     // 공개 주소 (공유 바의 링크 복사·밴드·페북에 쓰는 기본 주소 — 인터넷 주소로 열었을 때는 지금 주소를 그대로 씁니다)
     publicUrl: 'https://handsoap365-cloud.github.io/faith-one-step/',
@@ -121,7 +133,10 @@
     // ── v0.2.8 ──
     'personal_calendars', 'personal_events',
     // ── v0.2.9 ──
-    'pastor_sermons', 'pastor_visitations', 'pastor_illustrations'
+    'pastor_sermons', 'pastor_visitations', 'pastor_illustrations',
+    // ── v0.3.0 ──
+    'choir_songs', 'school_departments', 'school_classes', 'school_students', 'school_attendance', 'school_notices', 'school_prep',
+    'service_departments', 'service_rotations', 'service_checklists', 'worship_orders', 'fellowship_groups'
   ];
 
   // 작은 모임을 부르는 이름 선택지 (설정·웰컴 화면에서 고름)
@@ -1166,7 +1181,12 @@
       together_on: false,                               // 지금 함께 기도 중 참여
       together_time: '밤 9시 5분 기도',                    // 우리 모임 약속 시간
       daily_words: {},                                   // 오늘의 한마디 — 날짜별(YYYY-MM-DD)로 사용자가 직접 적은 한 줄 (v0.2.2)
-      pastor_mode: false                                 // v0.2.9: 📚 목사님 전용 도구함 (목회자 모드 · 기본 꺼짐)
+      pastor_mode: false,                                // v0.2.9: 📚 목사님 전용 도구함 (목회자 모드 · 기본 꺼짐)
+      // v0.3.0: 역할별 도구함 (모두 기본 꺼짐 · ⚙ 설정에서 켜고 끄기) + 우리 교회 SNS 바로가기
+      choir_mode: false,                                 // 🎶 성가대 · 찬양단 모드
+      school_mode: false,                                // 🏫 교회학교 교사 모드
+      service_mode: false,                               // 🤝 봉사부 모드
+      church_sns: { youtube: '', kakao: '', band: '', facebook: '' }  // 우리 교회 SNS 주소 (비워 두면 숨김)
     },
     load: function () {
       try {
@@ -1328,6 +1348,104 @@
       if (typeof pil.source !== 'string') pil.source = '';
       if (typeof pil.content !== 'string') pil.content = '';
       pil.is_sample = !!pil.is_sample;
+    }
+    // v0.3.0: 역할별 도구함 · 예배 순서표 · 모임·선교회 기본값
+    for (var chi = 0; chi < s.choir_songs.length; chi++) {
+      var chs = s.choir_songs[chi];
+      if (typeof chs.worship_date !== 'string') chs.worship_date = '';
+      if (typeof chs.service_type !== 'string' || !chs.service_type) chs.service_type = '주일 1부';
+      if (typeof chs.season !== 'string' || !chs.season) chs.season = '일반';
+      if (typeof chs.title !== 'string') chs.title = '';
+      if (typeof chs.conductor_note !== 'string') chs.conductor_note = '';
+      if (typeof chs.rehearsal_note !== 'string') chs.rehearsal_note = '';
+      for (var chp = 0; chp < 5; chp++) {
+        var chKey = ['link_soprano', 'link_alto', 'link_tenor', 'link_bass', 'link_choir'][chp];
+        if (typeof chs[chKey] !== 'string') chs[chKey] = '';
+      }
+      chs.is_sample = !!chs.is_sample;
+    }
+    for (var sdi0 = 0; sdi0 < s.school_departments.length; sdi0++) {
+      var sdp = s.school_departments[sdi0];
+      if (typeof sdp.name !== 'string') sdp.name = '';
+      if (typeof sdp.age_label !== 'string') sdp.age_label = '';
+    }
+    for (var sci0 = 0; sci0 < s.school_classes.length; sci0++) {
+      var scl = s.school_classes[sci0];
+      if (typeof scl.name !== 'string') scl.name = '';
+      if (typeof scl.department_id !== 'string') scl.department_id = '';
+    }
+    for (var ssi0 = 0; ssi0 < s.school_students.length; ssi0++) {
+      var sst = s.school_students[ssi0];
+      if (typeof sst.name !== 'string') sst.name = '';
+      if (typeof sst.department_id !== 'string') sst.department_id = '';
+      if (typeof sst.class_id !== 'string') sst.class_id = '';
+    }
+    for (var sai0 = 0; sai0 < s.school_attendance.length; sai0++) {
+      var sat = s.school_attendance[sai0];
+      if (typeof sat.student_id !== 'string') sat.student_id = '';
+      if (typeof sat.department_id !== 'string') sat.department_id = '';
+      if (typeof sat.class_id !== 'string') sat.class_id = '';
+      if (typeof sat.attend_date !== 'string') sat.attend_date = '';
+      if (sat.status !== 'attend' && sat.status !== 'absent' && sat.status !== 'new') sat.status = 'attend';
+    }
+    for (var sni0 = 0; sni0 < s.school_notices.length; sni0++) {
+      var snt = s.school_notices[sni0];
+      if (snt.kind !== 'prayer') snt.kind = 'notice';
+      if (typeof snt.title !== 'string') snt.title = '';
+      if (typeof snt.body !== 'string') snt.body = '';
+      if (typeof snt.event_date !== 'string') snt.event_date = '';
+      if (typeof snt.department_id !== 'string') snt.department_id = '';
+    }
+    for (var spr0 = 0; spr0 < s.school_prep.length; spr0++) {
+      var spr = s.school_prep[spr0];
+      if (typeof spr.label !== 'string') spr.label = '';
+      if (typeof spr.department_id !== 'string') spr.department_id = '';
+      spr.is_done = !!spr.is_done;
+    }
+    for (var svdi = 0; svdi < s.service_departments.length; svdi++) {
+      var svd = s.service_departments[svdi];
+      if (typeof svd.name !== 'string') svd.name = '';
+    }
+    for (var sri = 0; sri < s.service_rotations.length; sri++) {
+      var srt = s.service_rotations[sri];
+      if (typeof srt.department_id !== 'string') srt.department_id = '';
+      if (typeof srt.duty_date !== 'string') srt.duty_date = '';
+      if (typeof srt.group_name !== 'string') srt.group_name = '';
+      if (typeof srt.memo !== 'string') srt.memo = '';
+    }
+    for (var svci = 0; svci < s.service_checklists.length; svci++) {
+      var svc = s.service_checklists[svci];
+      if (typeof svc.department_id !== 'string') svc.department_id = '';
+      if (typeof svc.label !== 'string') svc.label = '';
+      svc.is_done = !!svc.is_done;
+    }
+    for (var woi = 0; woi < s.worship_orders.length; woi++) {
+      var wro = s.worship_orders[woi];
+      if (typeof wro.service_date !== 'string') wro.service_date = '';
+      if (typeof wro.service_name !== 'string' || !wro.service_name) wro.service_name = '주일 오전 예배';
+      if (typeof wro.presider !== 'string') wro.presider = '';
+      if (typeof wro.prayer !== 'string') wro.prayer = '';
+      if (typeof wro.preacher !== 'string') wro.preacher = '';
+      if (typeof wro.book !== 'string') wro.book = '';
+      wro.chapter = Number(wro.chapter) || 0;
+      wro.verse = Number(wro.verse) || 0;
+      if (typeof wro.book_end !== 'string') wro.book_end = '';
+      wro.chapter_end = Number(wro.chapter_end) || 0;
+      wro.verse_end = Number(wro.verse_end) || 0;
+      if (typeof wro.scripture !== 'string') wro.scripture = '';
+      if (typeof wro.choir !== 'string') wro.choir = '';
+      if (typeof wro.pianist !== 'string') wro.pianist = '';
+      if (typeof wro.media !== 'string') wro.media = '';
+      if (typeof wro.notes !== 'string') wro.notes = '';
+      wro.is_sample = !!wro.is_sample;
+    }
+    for (var fgi = 0; fgi < s.fellowship_groups.length; fgi++) {
+      var fgr = s.fellowship_groups[fgi];
+      if (typeof fgr.name !== 'string') fgr.name = '';
+      if (typeof fgr.group_type !== 'string' || !fgr.group_type) fgr.group_type = '모임';
+      if (typeof fgr.meeting_date !== 'string') fgr.meeting_date = '';
+      if (typeof fgr.meeting_note !== 'string') fgr.meeting_note = '';
+      if (typeof fgr.memo !== 'string') fgr.memo = '';
     }
     return s;
   }
@@ -1694,7 +1812,18 @@
     pastorYear: '',           // 'YYYY' (비어 있으면 올해)
     pastorVisitQuery: '',     // 심방 검색어
     pastorTag: '',            // 예화 태그 거르기 (빈 글자 = 전체)
-    pastorIllusQuery: ''      // 예화 검색어
+    pastorIllusQuery: '',     // 예화 검색어
+    // ── v0.3.0: 역할별 도구함 · 예배 순서표 ──
+    choirTab: 'week',         // week | archive (성가대·찬양단)
+    choirYear: '',            // 'YYYY' (연간 선곡 기록 · 비어 있으면 올해)
+    choirSeason: 'all',       // all | 일반 | 부활절 | … (절기 칩)
+    choirQuery: '',           // 찬양 검색어
+    schoolTab: 'attend',      // attend | notices (교회학교 교사)
+    schoolDept: '',           // 고른 부서 id
+    schoolClass: 'all',       // 'all' | 반 id
+    schoolDate: '',           // 출석 날짜 'YYYY-MM-DD' (비어 있으면 이번 주 주일)
+    serviceTab: 'roster',     // roster | checklist (봉사부)
+    serviceDept: ''           // 고른 봉사 부서 id
   };
 
   function myId() { return S.profile.id; }
@@ -1816,11 +1945,23 @@
     // ⛪ v0.2.4: 이번 주 나의 예배 생활 — 우리 교회 예배를 켜고 끄고, 참석한 날은 ⭕로 콕
     html += worshipLifeCard();
 
+    // 📋 v0.3.0: 이번 주 예배 순서표 — 모든 성도님께 보여요 (우리 교회 일정표 바로 위 · 요약 카드)
+    html += worshipOrderShortcutCard();
+
     // 🧰 v0.2.4: 나의 하루 관리 — 오늘 할 일 · 메모장 · 우리 교회 일정표로 한 번에
     html += dayHubCard();
 
     // 📚 v0.2.9: 목사님 전용 도구함 — ⚙ 설정에서 ‘목회자 모드’를 켰을 때만 보여요 (기본은 깔끔하게 숨김)
     html += pastorToolCard();
+
+    // 🎶 v0.3.0: 성가대·찬양단 도구함 — ⚙ 설정에서 ‘성가대·찬양단 모드’를 켰을 때만 보여요 (기본 꺼짐)
+    html += choirToolCard();
+
+    // 🏫 v0.3.0: 교회학교 교사 도구함 — ⚙ 설정에서 ‘교회학교 교사 모드’를 켰을 때만 보여요 (기본 꺼짐)
+    html += schoolToolCard();
+
+    // 🤝 v0.3.0: 봉사부 도구함 — ⚙ 설정에서 ‘봉사부 모드’를 켰을 때만 보여요 (기본 꺼짐)
+    html += serviceToolCard();
 
     // 💬 v0.2.5: 나눔 · 커뮤니티 — 은혜와 일상을 나누고 공감하는 따뜻한 방 (전체 공개)
     html += communityCard();
@@ -1862,6 +2003,9 @@
 
     // 🕊️ 오늘의 한마디 (앱이 임의로 넣지 않고, 사용자가 직접 적은 한 줄만 · 날짜별)
     html += dailyWordCard();
+
+    // 🔗 v0.3.0: 우리 교회 SNS 바로가기 아이콘 바 — ⚙ 설정에 주소를 넣은 SNS만 보여요 (없으면 안내 한 줄)
+    html += snsBarHtml();
 
     if (!isStandalone() && !Prefs.data.install_dismissed) {
       html += '<section class="card install-card">' +
@@ -3041,7 +3185,7 @@
 
   function viewMokjang() {
     var mk = myMokjang();
-    if (!mk) return mokjangIntro();
+    if (!mk) return mokjangIntro() + fellowshipSectionHtml();
     var g = grpEsc();
     var memberWord = grpMember();
 
@@ -3070,7 +3214,9 @@
       { key: 'feed', label: '📖 말씀·필사 나눔' },
       { key: 'links', label: '📺 라이브·모임' },
       { key: 'calendar', label: '📅 일정표' },
+      { key: 'order', label: '📋 예배 순서' },
       { key: 'community', label: '💬 나눔방' },
+      { key: 'fellowship', label: '🤝 모임·선교회' },
       { key: 'members', label: '👥 ' + esc(memberWord) },
       { key: 'notes', label: '💌 응원 쪽지' }
     ], ui.mokjangSub, 'mokjang-sub', 'sub');
@@ -3082,6 +3228,11 @@
       html += '<p class="subview-sub">우리 교회 전체 일정과 우리 ' + g + ' 일정을 함께 봐요. 일정이 있는 날에는 달력에 점(●)이 찍혀요.</p>';
       html += churchCalendarHtml();
     }
+    else if (ui.mokjangSub === 'order') {
+      html += '<p class="subview-sub">이번 주 예배 순서표(주보)예요. 공동체 모두 함께 보는 순서라 개인 사연·연락처는 적지 마세요.</p>';
+      html += worshipOrderBody();
+    }
+    else if (ui.mokjangSub === 'fellowship') html += fellowshipSectionHtml();
     else if (ui.mokjangSub === 'community') html += communityHtml(true);
     else if (ui.mokjangSub === 'notes') html += mokjangNotes(mk);
     else html += mokjangMembers(mk);
@@ -3703,6 +3854,11 @@
     if (ui.todaySub === 'calendar' || ui.todaySub === 'mycal') return calendarView();
     if (ui.todaySub === 'community') return communityView();
     if (ui.todaySub === 'pastor') return pastorView();
+    // ── v0.3.0 ──
+    if (ui.todaySub === 'choir') return choirView();
+    if (ui.todaySub === 'school') return schoolView();
+    if (ui.todaySub === 'service') return serviceView();
+    if (ui.todaySub === 'order') return worshipOrderView();
     return viewToday();
   }
 
@@ -4715,6 +4871,7 @@
   ];
   var PASTOR_SIDE_ID = 'side-pastor-link';
   var smRefUsed = false;
+  var woRefUsed = false;   // v0.3.0: 📋 예배 순서표 설교 본문 선택기 사용 여부
 
   function pastorModeOn() { return !!(Prefs.data && Prefs.data.pastor_mode); }
 
@@ -4870,7 +5027,7 @@
         '<span class="dh-text"><strong>' + title + '</strong><span>' + esc(sub) + '</span></span>' +
         '<span class="dh-go" aria-hidden="true">›</span></button>';
     }
-    return '<section class="card pastor-card" id="pastor-card">' +
+    return '<section class="card pastor-card role-toolbox" id="pastor-card">' +
       '<div class="card-head"><h2>📚 목사님 전용 도구함</h2><span>🔒 나만 보기</span></div>' +
       '<p class="pastor-lead">설교 준비부터 심방 기록까지 — 목회 현장의 기록을 한곳에 모아 두었어요. 이 기기에만 저장돼요.</p>' +
       '<div class="dayhub-list">' +
@@ -5366,6 +5523,1339 @@
   }
 
   /* ===========================================================================
+     5-d. v0.3.0 — 역할별 도구함 (🎶 성가대·찬양단 · 🏫 교회학교 교사 · 🤝 봉사부)
+          + 📋 이번 주 예배 순서표 + 🤝 모임 · 선교회 + 하단 SNS 바로가기 아이콘 바
+          · 평소에는 모두 꺼져 있어 홈과 하단 탭(5개)은 그대로 깔끔합니다.
+          · ⚙ 설정에서 켜면 홈에 도구함 카드 + 💻 PC 사이드바 바로가기가 보여요.
+     =========================================================================== */
+
+  var CHOIR_SERVICES = ['주일 1부', '주일 2부', '주일 오후', '수요', '금요', '특별'];
+  var CHOIR_SEASONS = ['일반', '부활절', '맥추감사', '추수감사', '성탄절', '특별'];
+  var CHOIR_TABS = [
+    { key: 'week', label: '🎵 이번 주 찬양 & 파트 연습' },
+    { key: 'archive', label: '📅 연간 · 절기별 선곡 기록' }
+  ];
+  var CHOIR_PARTS = [
+    { key: 'soprano', label: '소프라노', emoji: '🎤' },
+    { key: 'alto', label: '알토', emoji: '🎵' },
+    { key: 'tenor', label: '테너', emoji: '🎶' },
+    { key: 'bass', label: '베이스', emoji: '🎼' },
+    { key: 'choir', label: '합창', emoji: '👥' }
+  ];
+
+  var SCHOOL_DEPT_PRESETS = [
+    { name: '유아부', age: '0~3세' },
+    { name: '유치부', age: '4~7세' },
+    { name: '초등부', age: '8~13세' },
+    { name: '유년부', age: '8~10세' },
+    { name: '중등부', age: '14~16세' },
+    { name: '고등부', age: '17~19세' },
+    { name: '대학부', age: '20~24세' },
+    { name: '청년1부(25세↓)', age: '25세 이하' },
+    { name: '청년2부', age: '26세 이상' }
+  ];
+  var SCHOOL_PRIVACY = '학생·반 기록은 이 기기 안에만 저장돼요. 외부 서버로 전송되지 않아요.';
+  var SCHOOL_ATT = [
+    { key: 'attend', label: '⭕ 출석' },
+    { key: 'absent', label: '결석' },
+    { key: 'new', label: '새친구' }
+  ];
+  var SCHOOL_TABS = [
+    { key: 'attend', label: '🗒️ 반 · 학생 출석부' },
+    { key: 'notices', label: '📢 부서 소식 · 준비물 · 기도' }
+  ];
+  var SCHOOL_PREP_DEFAULTS = ['간식', '교재', '준비물'];
+
+  var SERVICE_DEPT_PRESETS = ['식사·주방', '청소', '주차', '안내', '차량', '방송/음향', '꽃꽂이', '기타'];
+  var ROTATION_GROUP_PRESETS = ['사랑목장', '은혜목장', '1남선교회', '2여선교회'];
+  var SERVICE_TABS = [
+    { key: 'roster', label: '📆 주간 당번표' },
+    { key: 'checklist', label: '✅ 준비물 · 인계 체크' }
+  ];
+
+  var FELLOWSHIP_TYPES = ['목장', '구역', '셀', '남선교회', '여선교회', '남전도회', '여전도회', '기타'];
+  var ORDER_SERVICES = ['주일 오전 예배', '주일 오후 예배', '주일 저녁 예배', '수요 예배', '금요 기도회', '새벽기도회', '특별 예배'];
+
+  var HOME_SNS_HINT = '⚙ 설정에서 교회 유튜브·카카오톡 바로가기를 추가해 보세요';
+  var SNS_ITEMS = [
+    { key: 'youtube', label: '유튜브', icon: '▶', cls: 'sns-yt', ph: 'https://youtube.com/@우리교회' },
+    { key: 'kakao', label: '카카오톡', icon: '💬', cls: 'sns-kakao', ph: 'https://pf.kakao.com/_우리교회 · https://open.kakao.com/o/...' },
+    { key: 'band', label: '밴드', icon: '🎵', cls: 'sns-band', ph: 'https://band.us/band/...' },
+    { key: 'facebook', label: '페이스북', icon: '📘', cls: 'sns-fb', ph: 'https://facebook.com/...' }
+  ];
+
+  function choirModeOn() { return !!(Prefs.data && Prefs.data.choir_mode); }
+  function schoolModeOn() { return !!(Prefs.data && Prefs.data.school_mode); }
+  function serviceModeOn() { return !!(Prefs.data && Prefs.data.service_mode); }
+
+  // 월요일 시작 · 이번 주(월~일)와 다음 주(월~일) 날짜 범위
+  function thisWeekRange() {
+    var ws = startOfWeek(new Date());
+    var we = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + 6, 12);
+    return { start: ymd(ws), end: ymd(we) };
+  }
+  function nextWeekRange() {
+    var ws = startOfWeek(new Date());
+    var ns = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + 7, 12);
+    var ne = new Date(ws.getFullYear(), ws.getMonth(), ws.getDate() + 13, 12);
+    return { start: ymd(ns), end: ymd(ne) };
+  }
+
+  // 이번 주 주일 (오늘이 주일이면 오늘) — 교회학교 출석 날짜 · 예배 순서 날짜 기본값
+  function nearestSundayYmd() {
+    var t = today();
+    var dow = parseYmd(t).getDay();
+    return dow === 0 ? t : dateAdd(t, 7 - dow);
+  }
+
+  // "2027년 3월 28일" (요일 없이)
+  function dateYmdKo(s) {
+    if (!s) return '';
+    var d = parseYmd(s);
+    return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+  }
+
+  // 글 복사 · 공유 도우미 (카톡·밴드에 붙여넣을 글)
+  function copyPlainText(text, okMsg) {
+    var str = String(text || '');
+    function done() { toast(okMsg || '📋 복사했어요. 카톡·밴드에 붙여넣어 보세요.'); }
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = str; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        done();
+      } catch (e) {
+        toast('복사가 안 되면 글을 길게 눌러 복사해 주세요.');
+      }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(str).then(done, fallback);
+    } else fallback();
+  }
+
+  function shareFormattedText(text, okMsg, emptyMsg) {
+    var str = String(text || '');
+    if (!str) { toast(emptyMsg || '공유할 내용이 없어요.'); return; }
+    if (navigator.share) {
+      try {
+        var p = navigator.share({ title: APP_CONFIG.appName, text: str });
+        if (p && typeof p.then === 'function') {
+          p.then(function () { toast('📤 공유 창을 열었어요.'); }, function (err) {
+            if (err && err.name === 'AbortError') return;
+            copyPlainText(str, okMsg);
+          });
+          return;
+        }
+      } catch (e) { /* 공유를 못 하면 아래에서 복사 */ }
+    }
+    copyPlainText(str, okMsg);
+  }
+
+  function shareTextForKind(kind) {
+    if (kind === 'choir-week') return choirWeekShareText();
+    if (kind === 'service-roster') return serviceRosterShareText();
+    if (kind === 'worship-order') return worshipOrderShareText();
+    return '';
+  }
+  function shareToastForKind(kind) {
+    if (kind === 'choir-week') return '📋 이번 주 찬양 순서를 복사했어요. 카톡·밴드에 붙여넣어 보세요.';
+    if (kind === 'service-roster') return '📋 당번표를 복사했어요. 카톡·밴드에 붙여넣어 보세요.';
+    if (kind === 'worship-order') return '📋 주보 순서를 복사했어요. 카톡·밴드에 붙여넣어 보세요.';
+    return '📋 복사했어요.';
+  }
+  function shareEmptyForKind(kind) {
+    if (kind === 'choir-week') return '이번 주 찬양 선곡이 없어요. 먼저 찬양을 추가해 주세요.';
+    if (kind === 'service-roster') return '공유할 당번표가 없어요. 먼저 당번을 배정해 주세요.';
+    if (kind === 'worship-order') return '공유할 예배 순서가 없어요. 먼저 예배 순서를 추가해 주세요.';
+    return '공유할 내용이 없어요.';
+  }
+
+  /* ---------------------------------------------------------------------------
+     1) 🎶 성가대 · 찬양단 도구함
+     --------------------------------------------------------------------------- */
+
+  function myChoirSongs() {
+    return (S.choir_songs || []).filter(function (x) { return x.user_id === myId(); });
+  }
+  function findChoirSong(id) {
+    var arr = S.choir_songs || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function choirServiceIdx(s) {
+    var i = CHOIR_SERVICES.indexOf(s);
+    return i < 0 ? 99 : i;
+  }
+  function choirSort(a, b) {
+    return String(a.worship_date || '').localeCompare(String(b.worship_date || '')) ||
+      (choirServiceIdx(a.service_type) - choirServiceIdx(b.service_type)) ||
+      String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  }
+  function choirSeason(s) {
+    return CHOIR_SEASONS.indexOf(s.season) >= 0 ? s.season : CHOIR_SEASONS[0];
+  }
+  function choirWeekSongs() {
+    var r = thisWeekRange();
+    return myChoirSongs().filter(function (s) { return s.worship_date >= r.start && s.worship_date <= r.end; }).sort(choirSort);
+  }
+  function choirHay(s) {
+    var parts = [s.title, s.conductor_note, s.rehearsal_note, s.service_type, choirSeason(s), s.worship_date, dateYmdKo(s.worship_date)];
+    CHOIR_PARTS.forEach(function (p) { if (s['link_' + p.key]) parts.push(p.label); });
+    return parts.join(' ').toLowerCase();
+  }
+  // 유튜브 링크 정리: https://youtu.be/... · youtube.com/... 만 받아요. 빈칸은 '', 잘못된 주소는 null
+  function cleanYoutubeLink(input) {
+    var u = String(input == null ? '' : input).trim();
+    if (!u) return '';
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = 'https://' + u;
+    if (!/^https?:\/\//i.test(u)) return null;
+    try {
+      var url = new URL(u);
+      var host = String(url.hostname || '').toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+      if (host === 'youtu.be' || host === 'youtube.com' || host === 'music.youtube.com') return u;
+    } catch (e) { /* 주소가 아니면 아래에서 null */ }
+    return null;
+  }
+  function choirPartLinkHtml(s, p) {
+    var url = s['link_' + p.key];
+    if (!url) return '';
+    return '<a class="part-link part-' + p.key + '" data-part="' + p.key + '" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + p.emoji + ' ' + p.label + ' 연습 ↗</a>';
+  }
+  function choirSongCardHtml(s, mode) {
+    var season = choirSeason(s);
+    var notes = '';
+    if (s.conductor_note) notes += '<p class="choir-note">🎼 <b>지휘 메모</b> · ' + esc(s.conductor_note) + '</p>';
+    if (s.rehearsal_note) notes += '<p class="choir-note">🕘 <b>연습</b> · ' + esc(s.rehearsal_note) + '</p>';
+    var parts = CHOIR_PARTS.filter(function (p) { return !!s['link_' + p.key]; });
+    var partsHtml = parts.length
+      ? '<div class="choir-parts" role="group" aria-label="파트 연습 링크">' + parts.map(function (p) { return choirPartLinkHtml(s, p); }).join('') + '</div>'
+      : (mode === 'week' ? '<p class="choir-noparts muted-small">파트 연습 링크는 아직 없어요 — 고치기에서 소프라노·알토·테너·베이스·합창 링크를 넣어 보세요.</p>' : '');
+    var badge = '<span class="choir-season-badge' + (season === '일반' ? '' : ' is-season') + '">' + esc(season) + '</span>';
+    var acts = '<div class="choir-acts">' +
+      '<button type="button" class="mini-btn" data-action="choir-edit" data-id="' + esc(s.id) + '">고치기</button>' +
+      '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="choir_songs" data-id="' + esc(s.id) + '">삭제</button>' +
+    '</div>';
+    if (mode === 'archive') {
+      return '<article class="card choir-song is-archive" data-choir-id="' + esc(s.id) + '" data-search="' + esc(choirHay(s)) + '">' +
+        '<p class="choir-arch-line">' + esc(dateYmdKo(s.worship_date) + ' · ' + season + ' · ' + (s.title || '제목 없는 찬양')) + '</p>' +
+        '<div class="choir-meta">' + badge + '<span class="choir-service">' + esc(s.service_type || '') + '</span></div>' +
+        notes + partsHtml + acts +
+      '</article>';
+    }
+    return '<article class="card choir-song" data-choir-id="' + esc(s.id) + '" data-search="' + esc(choirHay(s)) + '">' +
+      '<div class="choir-top"><span class="choir-date">📅 ' + esc(fmtDateKo(s.worship_date)) + '</span><span class="choir-service">' + esc(s.service_type || '') + '</span>' + badge + '</div>' +
+      '<h3 class="choir-title">🎵 ' + esc(s.title || '제목 없는 찬양') + '</h3>' +
+      notes + partsHtml + acts +
+    '</article>';
+  }
+
+  function choirToolCard() {
+    if (!choirModeOn()) return '';
+    var all = myChoirSongs();
+    var week = choirWeekSongs().length;
+    var yr = today().slice(0, 4);
+    var yrCount = all.filter(function (s) { return String(s.worship_date || '').slice(0, 4) === yr; }).length;
+    var lead = '이번 주 찬양 ' + week + '곡 · 올해 선곡 ' + yrCount + '곡 — 이번 주 찬양과 파트별 연습 링크, 절기별 선곡 기록을 한곳에 모아 두었어요.';
+    return '<section class="card toolbox-card choir-card role-toolbox" id="choir-card">' +
+      '<div class="card-head"><h2>🎶 성가대 · 찬양단 도구함</h2></div>' +
+      '<p class="toolbox-lead">' + esc(lead) + '</p>' +
+      '<div class="subchips toolbox-tabs choir-tabs" role="tablist" aria-label="성가대 · 찬양단 갈래">' +
+        '<button type="button" role="tab" aria-selected="false" class="chip choir-tab" data-action="choir-open" data-ctab="week">🎵 이번 주 찬양 &amp; 파트 연습</button>' +
+        '<button type="button" role="tab" aria-selected="false" class="chip choir-tab" data-action="choir-open" data-ctab="archive">📅 연간 · 절기별 선곡 기록</button>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function choirView() {
+    var tab = ui.choirTab === 'archive' ? 'archive' : 'week';
+    var html = subviewHead('🎶 성가대 · 찬양단 도구함');
+    html += '<p class="subview-sub">찬양은 공식 유튜브 링크로만 연결해요. 앱이 음원 파일을 보관하지 않아요.</p>';
+    html += '<div class="subchips toolbox-tabs choir-tabs" role="tablist" aria-label="성가대 · 찬양단 갈래">' + CHOIR_TABS.map(function (t) {
+      var on = t.key === tab;
+      return '<button type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" class="chip choir-tab' + (on ? ' is-active' : '') + '" data-action="choir-tab" data-ctab="' + t.key + '">' + t.label + '</button>';
+    }).join('') + '</div>';
+    html += tab === 'archive' ? choirArchiveView() : choirWeekView();
+    return html;
+  }
+
+  function choirWeekView() {
+    var list = choirWeekSongs();
+    var r = thisWeekRange();
+    var html = '<div class="toolbox-tools">' +
+      '<p class="toolbox-range" id="choir-week-range">📅 이번 주 · ' + esc(fmtDateKo(r.start)) + ' ~ ' + esc(fmtDateKo(r.end)) + '</p>' +
+      '<div class="btn-row">' +
+        '<button type="button" class="btn btn-primary btn-small" data-action="open-sheet" data-sheet="choir_song" id="choir-add-btn">＋ 이번 주 찬양 추가</button>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="share-text" data-share-kind="choir-week" id="choir-week-share">📤 이번 주 찬양 공유</button>' +
+      '</div>' +
+    '</div>';
+    html += '<p class="note-count muted-small" id="choir-week-count">이번 주 찬양 ' + list.length + '곡</p>';
+    if (!list.length) {
+      html += emptyBox('🎶', '이번 주 찬양 선곡이 없어요', '‘＋ 이번 주 찬양 추가’를 눌러 이번 주 예배에서 부를 찬양과 파트별 연습 링크를 적어 보세요.');
+    } else {
+      html += '<div class="choir-list" id="choir-week-list">' + list.map(function (s) { return choirSongCardHtml(s, 'week'); }).join('') + '</div>';
+    }
+    return html;
+  }
+
+  function choirArchiveView() {
+    var curY = parseInt(ui.choirYear || today().slice(0, 4), 10) || new Date().getFullYear();
+    var seasonF = ui.choirSeason || 'all';
+    if (seasonF !== 'all' && CHOIR_SEASONS.indexOf(seasonF) < 0) seasonF = 'all';
+    var all = myChoirSongs();
+    var inYear = all.filter(function (s) { return String(s.worship_date || '').slice(0, 4) === String(curY); });
+    var list = inYear.filter(function (s) { return seasonF === 'all' || choirSeason(s) === seasonF; });
+    list.sort(function (a, b) { return String(b.worship_date || '').localeCompare(String(a.worship_date || '')); });
+    var q = String(ui.choirQuery || '').trim();
+    var sfTxt = seasonF !== 'all' ? ' · ' + seasonF : '';
+    var html = '<div class="toolbox-tools">' +
+      '<div class="year-stepper" role="group" aria-label="연도 고르기">' +
+        '<button type="button" class="mini-btn year-arrow" data-action="choir-year" data-delta="-1" aria-label="이전 해">◀</button>' +
+        '<strong id="choir-year-label" class="year-label">' + curY + '년</strong>' +
+        '<button type="button" class="mini-btn year-arrow" data-action="choir-year" data-delta="1" aria-label="다음 해">▶</button>' +
+      '</div>' +
+      '<div class="subchips choir-season-chips" id="choir-season-chips" role="tablist" aria-label="절기로 거르기">' +
+        [{ key: 'all', label: '전체' }].concat(CHOIR_SEASONS.map(function (x) { return { key: x, label: x }; })).map(function (c) {
+          var on = c.key === seasonF;
+          return '<button type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" class="chip choir-season-chip' + (on ? ' is-active' : '') + '" data-action="choir-season" data-season="' + esc(c.key) + '">' + esc(c.label) + '</button>';
+        }).join('') +
+      '</div>' +
+      '<div class="pastor-filter-row">' +
+        '<input class="form-input pastor-search" id="choir-search" type="search" autocomplete="off" placeholder="🔍 찬양 검색 (곡 제목 · 지휘 메모 · 연습 메모)" aria-label="찬양 검색" value="' + esc(ui.choirQuery || '') + '">' +
+        '<button type="button" class="btn btn-primary btn-small" data-action="open-sheet" data-sheet="choir_song">＋ 선곡 추가</button>' +
+      '</div>' +
+    '</div>';
+    html += '<p class="note-count muted-small" id="choir-archive-count">' + curY + '년 선곡 ' + list.length + '곡' + esc(sfTxt) + (q ? ' · 검색 결과' : '') + '</p>';
+    html += '<div class="choir-list" id="choir-archive-list">' + list.map(function (s) { return choirSongCardHtml(s, 'archive'); }).join('') + '</div>';
+    html += '<div class="empty pastor-search-empty" id="choir-archive-empty" style="display:' + (list.length ? 'none' : '') + '"><span class="empty-emoji" aria-hidden="true">🔍</span><strong>찾는 선곡이 없어요</strong><span>다른 해·절기·낱말로 찾아보세요. 해마다 같은 절기에 지난 선곡을 겹치지 않게 확인해 보세요.</span></div>';
+    return html;
+  }
+
+  function filterChoirArchive() {
+    var box = document.getElementById('choir-archive-list');
+    if (!box) return;
+    var q = String(ui.choirQuery || '').trim().toLowerCase();
+    var cards = box.querySelectorAll('.choir-song');
+    var shown = 0;
+    for (var i = 0; i < cards.length; i++) {
+      var hay = String(cards[i].getAttribute('data-search') || '');
+      var ok = !q || hay.indexOf(q) >= 0;
+      cards[i].style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    }
+    var empty = document.getElementById('choir-archive-empty');
+    if (empty) empty.style.display = shown ? 'none' : '';
+    var cnt = document.getElementById('choir-archive-count');
+    if (cnt) {
+      var y = parseInt(ui.choirYear || today().slice(0, 4), 10) || new Date().getFullYear();
+      var sf = ui.choirSeason && ui.choirSeason !== 'all' ? ' · ' + ui.choirSeason : '';
+      cnt.textContent = y + '년 선곡 ' + shown + '곡' + sf + (q ? ' · 검색 결과' : '');
+    }
+  }
+
+  function choirWeekShareText() {
+    var list = choirWeekSongs();
+    if (!list.length) return '';
+    var r = thisWeekRange();
+    var lines = ['🎶 이번 주 찬양 (' + fmtDateKo(r.start) + ' ~ ' + fmtDateKo(r.end) + ')'];
+    list.forEach(function (s) {
+      var sea = choirSeason(s);
+      lines.push('');
+      lines.push('[' + fmtDateKo(s.worship_date) + ' · ' + (s.service_type || '') + (sea !== '일반' ? ' · ' + sea : '') + ']');
+      lines.push('🎵 ' + (s.title || ''));
+      if (s.conductor_note) lines.push('🎼 지휘 메모: ' + s.conductor_note);
+      if (s.rehearsal_note) lines.push('🕘 연습: ' + s.rehearsal_note);
+      CHOIR_PARTS.forEach(function (p) { if (s['link_' + p.key]) lines.push('- ' + p.label + ' 연습: ' + s['link_' + p.key]); });
+    });
+    lines.push('');
+    lines.push('— ' + APP_CONFIG.appName);
+    return lines.join('\n');
+  }
+
+  /* ---------------------------------------------------------------------------
+     2) 🏫 교회학교 교사 도구함 (🔒 학생·반 기록은 이 기기 안에만 저장)
+     --------------------------------------------------------------------------- */
+
+  function mySchoolDepts() {
+    return (S.school_departments || []).filter(function (x) { return x.user_id === myId(); });
+  }
+  function findSchoolDept(id) {
+    var arr = S.school_departments || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function selectedSchoolDept() {
+    var depts = mySchoolDepts();
+    if (!depts.length) { ui.schoolDept = ''; return null; }
+    var cur = ui.schoolDept ? findSchoolDept(ui.schoolDept) : null;
+    if (!cur || cur.user_id !== myId()) { cur = depts[0]; ui.schoolDept = cur.id; ui.schoolClass = 'all'; }
+    return cur;
+  }
+  function deptClasses(deptId) {
+    return (S.school_classes || []).filter(function (c) { return c.user_id === myId() && c.department_id === deptId; }).sort(byCreatedAsc);
+  }
+  function findSchoolClass(id) {
+    var arr = S.school_classes || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function deptStudents(deptId, classId) {
+    return (S.school_students || []).filter(function (st) {
+      return st.user_id === myId() && st.department_id === deptId && (!classId || st.class_id === classId);
+    }).sort(byCreatedAsc);
+  }
+  function findSchoolStudent(id) {
+    var arr = S.school_students || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function studentAttendance(studentId, date) {
+    var arr = S.school_attendance || [];
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i].user_id === myId() && arr[i].student_id === studentId && arr[i].attend_date === date) return arr[i];
+    }
+    return null;
+  }
+  function deptAttendanceSummary(deptId, date) {
+    var studs = deptStudents(deptId, '');
+    var a = 0, b = 0, n = 0;
+    studs.forEach(function (st) {
+      var r = studentAttendance(st.id, date);
+      if (!r) return;
+      if (r.status === 'attend') a++;
+      else if (r.status === 'absent') b++;
+      else if (r.status === 'new') n++;
+    });
+    var total = studs.length;
+    return { attend: a, absent: b, newc: n, total: total, pct: total ? Math.round(a / total * 100) : 0 };
+  }
+  function deptPrepRows(deptId) {
+    return (S.school_prep || []).filter(function (x) { return x.user_id === myId() && x.department_id === deptId; }).sort(byCreatedAsc);
+  }
+  function findSchoolPrep(id) {
+    var arr = S.school_prep || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function deptNotices(deptId, kind) {
+    return (S.school_notices || []).filter(function (x) { return x.user_id === myId() && x.department_id === deptId && x.kind === kind; }).sort(byCreatedDesc);
+  }
+  function findSchoolNotice(id) {
+    var arr = S.school_notices || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function schoolNoticeKindOf(ctx) {
+    var kind = (ctx && ctx.kind) || 'notice';
+    if (ctx && ctx.id) { var rec = findSchoolNotice(ctx.id); if (rec) kind = rec.kind; }
+    return kind === 'prayer' ? 'prayer' : 'notice';
+  }
+
+  async function quickAddSchoolDept(name, age) {
+    var nm = String(name || '').trim();
+    if (!nm) return;
+    if (mySchoolDepts().some(function (d) { return d.name === nm; })) { toast('‘' + nm + '’ 부서가 이미 있어요.'); return; }
+    var nowIso = new Date().toISOString();
+    var saved = await dbAdd('school_departments', { id: uid('sdp'), user_id: myId(), name: nm, age_label: String(age || '').slice(0, 30), created_at: nowIso, updated_at: nowIso });
+    for (var i = 0; i < SCHOOL_PREP_DEFAULTS.length; i++) {
+      await dbAdd('school_prep', { id: uid('spr'), user_id: myId(), department_id: saved.id, label: SCHOOL_PREP_DEFAULTS[i], is_done: false, created_at: nowIso, updated_at: nowIso });
+    }
+    ui.tab = 'today'; ui.todaySub = 'school'; ui.schoolTab = 'attend'; ui.schoolDept = saved.id; ui.schoolClass = 'all';
+    render();
+    toast('🏫 ‘' + nm + '’ 부서를 추가했어요.');
+  }
+
+  async function toggleSchoolAttend(studentId, status) {
+    var st = findSchoolStudent(studentId);
+    if (!st) return;
+    if (status !== 'attend' && status !== 'absent' && status !== 'new') return;
+    var date = ui.schoolDate || nearestSundayYmd();
+    var existing = studentAttendance(studentId, date);
+    var nowIso = new Date().toISOString();
+    if (existing && existing.status === status) {
+      await dbRemove('school_attendance', existing.id);
+      render();
+      toast('출석 표시를 지웠어요.');
+      return;
+    }
+    if (existing) {
+      await dbUpdate('school_attendance', existing.id, { status: status, updated_at: nowIso });
+    } else {
+      await dbAdd('school_attendance', {
+        id: uid('sat'), user_id: myId(), department_id: st.department_id, class_id: st.class_id || '',
+        student_id: studentId, attend_date: date, status: status, created_at: nowIso, updated_at: nowIso
+      });
+    }
+    render();
+    var lbl = status === 'attend' ? '⭕ 출석' : (status === 'absent' ? '결석' : '새친구');
+    toast(st.name + ' · ' + lbl + '으로 표시했어요.');
+  }
+
+  async function toggleSchoolPrep(id) {
+    var it = findSchoolPrep(id);
+    if (!it) return;
+    await dbUpdate('school_prep', id, { is_done: !it.is_done, updated_at: new Date().toISOString() });
+    render();
+    toast(!it.is_done ? '🎒 ‘' + it.label + '’ 준비 완료로 체크했어요.' : '‘' + it.label + '’ 체크를 풀었어요.');
+  }
+
+  function schoolToolCard() {
+    if (!schoolModeOn()) return '';
+    var depts = mySchoolDepts();
+    var stuCount = (S.school_students || []).filter(function (x) { return x.user_id === myId(); }).length;
+    var lead = depts.length
+      ? '부서 ' + depts.length + '개 · 학생 ' + stuCount + '명 — 반·학생 출석과 부서 소식, 준비물, 기도 제목을 한곳에 모아 두었어요.'
+      : '부서와 반을 만들고 아이들 출석과 준비물을 챙겨 보세요. 🔒 학생·반 기록은 이 기기 안에만 저장돼요.';
+    return '<section class="card toolbox-card school-card role-toolbox" id="school-card">' +
+      '<div class="card-head"><h2>🏫 교회학교 교사 도구함</h2></div>' +
+      '<p class="privacy-banner" id="school-privacy-card"><span aria-hidden="true">🔒</span> ' + esc(SCHOOL_PRIVACY) + '</p>' +
+      '<p class="toolbox-lead">' + esc(lead) + '</p>' +
+      '<div class="subchips toolbox-tabs school-tabs" role="tablist" aria-label="교회학교 교사 갈래">' +
+        '<button type="button" role="tab" aria-selected="false" class="chip school-tab" data-action="school-open" data-stab="attend">🗒️ 반 · 학생 출석부</button>' +
+        '<button type="button" role="tab" aria-selected="false" class="chip school-tab" data-action="school-open" data-stab="notices">📢 부서 소식 · 준비물 · 기도</button>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function schoolDeptBarHtml() {
+    var depts = mySchoolDepts();
+    var cur = selectedSchoolDept();
+    var html = '<div class="dept-bar" id="school-dept-bar" role="group" aria-label="교회학교 부서 고르기">';
+    html += depts.map(function (d) {
+      var on = !!(cur && cur.id === d.id);
+      var n = (S.school_students || []).filter(function (x) { return x.user_id === myId() && x.department_id === d.id; }).length;
+      return '<button type="button" class="dept-chip school-dept-chip' + (on ? ' is-active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-action="school-dept" data-id="' + esc(d.id) + '">' + esc(d.name) + (n ? ' <small>' + n + '명</small>' : '') + '</button>';
+    }).join('');
+    html += '<button type="button" class="dept-chip dept-add" data-action="open-sheet" data-sheet="school_dept" id="school-dept-add">＋ 부서 추가</button>';
+    html += '</div>';
+    return html;
+  }
+
+  function schoolDeptEmptyHtml() {
+    return '<section class="card toolbox-empty" id="school-dept-empty">' +
+      '<h3 class="toolbox-empty-title">먼저 부서를 만들어 주세요</h3>' +
+      '<p class="muted-small">자주 쓰는 부서 이름을 누르면 바로 추가돼요. 나만의 부서 이름과 연령을 직접 적어도 돼요.</p>' +
+      '<div class="preset-chips" id="school-dept-presets">' + SCHOOL_DEPT_PRESETS.map(function (p) {
+        return '<button type="button" class="preset-chip dept-preset" data-action="school-dept-quick" data-name="' + esc(p.name) + '" data-age="' + esc(p.age) + '">' + esc(p.name) + '</button>';
+      }).join('') + '</div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="school_dept">＋ 부서 직접 만들기</button>' +
+    '</section>';
+  }
+
+  function studentAttendRowHtml(st) {
+    var date = ui.schoolDate || nearestSundayYmd();
+    var row = studentAttendance(st.id, date);
+    var cur = row ? row.status : '';
+    var cls = st.class_id ? findSchoolClass(st.class_id) : null;
+    return '<article class="student-row" data-student-id="' + esc(st.id) + '">' +
+      '<div class="student-main">' +
+        '<strong class="student-name">' + esc(st.name) + '</strong>' +
+        '<span class="student-class">' + esc(cls ? cls.name : '반 미정') + '</span>' +
+        '<span class="student-acts">' +
+          '<button type="button" class="mini-btn" data-action="school-student-edit" data-id="' + esc(st.id) + '">고치기</button>' +
+          '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="school_students" data-id="' + esc(st.id) + '">삭제</button>' +
+        '</span>' +
+      '</div>' +
+      '<div class="attend-chips" role="group" aria-label="' + esc(st.name) + ' 출석 표시">' +
+        SCHOOL_ATT.map(function (a) {
+          var on = cur === a.key;
+          return '<button type="button" class="attend-chip att-' + a.key + (on ? ' is-active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-action="school-attend" data-id="' + esc(st.id) + '" data-status="' + a.key + '">' + a.label + '</button>';
+        }).join('') +
+      '</div>' +
+    '</article>';
+  }
+
+  function schoolAttendHtml(dept) {
+    var date = ui.schoolDate || nearestSundayYmd();
+    ui.schoolDate = date;
+    var classes = deptClasses(dept.id);
+    var clsF = ui.schoolClass || 'all';
+    if (clsF !== 'all' && !classes.some(function (c) { return c.id === clsF; })) { clsF = 'all'; ui.schoolClass = 'all'; }
+    var students = deptStudents(dept.id, clsF === 'all' ? '' : clsF);
+    var sum = deptAttendanceSummary(dept.id, date);
+    var html = '<section class="card school-dept-card" id="school-dept-info">' +
+      '<div class="card-head"><h2>🏫 ' + esc(dept.name) + '</h2>' +
+        '<span class="mini-acts">' +
+          '<button type="button" class="mini-btn" data-action="school-dept-edit" data-id="' + esc(dept.id) + '">이름 바꾸기</button>' +
+          '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="school_departments" data-id="' + esc(dept.id) + '">부서 삭제</button>' +
+        '</span>' +
+      '</div>' +
+      (dept.age_label ? '<p class="school-age">👶 ' + esc(dept.age_label) + '</p>' : '') +
+      '<div class="school-date-row">' +
+        '<label class="form-label" for="school-date">출석 날짜</label>' +
+        '<input class="form-input" id="school-date" type="date" value="' + esc(date) + '">' +
+        '<span class="school-date-hint">기본은 이번 주 주일이에요</span>' +
+      '</div>' +
+      '<div class="attend-summary" id="school-attend-summary" aria-live="polite">출석 ' + sum.attend + '명 · 결석 ' + sum.absent + '명 · 새친구 ' + sum.newc + '명 · ' + sum.pct + '%</div>' +
+    '</section>';
+    html += '<div class="dept-bar class-bar" id="school-class-bar" role="group" aria-label="반 고르기">' +
+      '<button type="button" class="dept-chip class-chip' + (clsF === 'all' ? ' is-active' : '') + '" data-action="school-class" data-id="all">전체 반</button>' +
+      classes.map(function (c) {
+        var on = clsF === c.id;
+        return '<button type="button" class="dept-chip class-chip' + (on ? ' is-active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-action="school-class" data-id="' + esc(c.id) + '">' + esc(c.name) + '</button>';
+      }).join('') +
+      '<button type="button" class="dept-chip dept-add" data-action="open-sheet" data-sheet="school_class" id="school-class-add">＋ 반 추가</button>' +
+    '</div>';
+    if (clsF !== 'all') {
+      var selCls = findSchoolClass(clsF);
+      if (selCls) {
+        html += '<div class="class-manage-row">' +
+          '<button type="button" class="mini-btn" data-action="school-class-edit" data-id="' + esc(selCls.id) + '">✏️ 반 이름 바꾸기</button>' +
+          '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="school_classes" data-id="' + esc(selCls.id) + '">반 삭제</button>' +
+        '</div>';
+      }
+    }
+    html += '<div class="btn-row">' +
+      '<button type="button" class="btn btn-primary btn-small" data-action="open-sheet" data-sheet="school_student" id="school-student-add">＋ 학생 추가</button>' +
+    '</div>';
+    if (!students.length) {
+      html += emptyBox('🧑‍🎓', '아직 학생이 없어요', '‘＋ 학생 추가’를 눌러 반과 학생 이름을 적어 보세요. 이름은 이 기기 안에만 저장돼요.');
+    } else {
+      html += '<div class="student-list" id="school-student-list">' + students.map(studentAttendRowHtml).join('') + '</div>';
+    }
+    return html;
+  }
+
+  function schoolPrepRowHtml(it) {
+    return '<div class="prep-row' + (it.is_done ? ' is-done' : '') + '" data-prep-id="' + esc(it.id) + '">' +
+      '<button type="button" class="prep-chip' + (it.is_done ? ' is-done' : '') + '" aria-pressed="' + (it.is_done ? 'true' : 'false') + '" data-action="school-prep" data-id="' + esc(it.id) + '">' +
+        '<span class="prep-box" aria-hidden="true">' + (it.is_done ? '✓' : '') + '</span>' + esc(it.label) +
+      '</button>' +
+      '<button type="button" class="icon-del prep-del" aria-label="' + esc(it.label) + ' 준비물 삭제" data-action="del" data-collection="school_prep" data-id="' + esc(it.id) + '">✕</button>' +
+    '</div>';
+  }
+
+  function noticeRowHtml(it) {
+    var isPrayer = it.kind === 'prayer';
+    return '<article class="notice-row" data-notice-id="' + esc(it.id) + '">' +
+      '<div class="notice-head">' +
+        '<span class="notice-kind">' + (isPrayer ? '🙏 기도 제목' : '📢 소식') + '</span>' +
+        (it.title ? '<strong class="notice-title">' + esc(it.title) + '</strong>' : '') +
+        (it.event_date ? '<span class="notice-date">📅 ' + esc(fmtDateKo(it.event_date)) + '</span>' : '') +
+      '</div>' +
+      (it.body ? '<p class="notice-body">' + esc(it.body) + '</p>' : '') +
+      '<div class="notice-acts">' +
+        '<button type="button" class="mini-btn" data-action="school-notice-edit" data-id="' + esc(it.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="school_notices" data-id="' + esc(it.id) + '">삭제</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function schoolNoticesHtml(dept) {
+    var notices = deptNotices(dept.id, 'notice');
+    var prayers = deptNotices(dept.id, 'prayer');
+    var prep = deptPrepRows(dept.id);
+    var html = '<section class="card school-block" id="school-notice-block">' +
+      '<div class="card-head"><h3>📢 부서 소식 · 행사</h3>' +
+        '<span class="mini-acts"><button type="button" class="btn btn-secondary btn-small" data-action="open-sheet" data-sheet="school_notice" data-kind="notice" id="school-notice-add">＋ 소식 추가</button></span></div>' +
+      (notices.length ? '<div class="notice-list" id="school-notice-list">' + notices.map(noticeRowHtml).join('') + '</div>'
+        : '<p class="muted-small">아직 부서 소식이 없어요. 행사·모임·알림을 짧게 적어 두세요.</p>') +
+    '</section>';
+    html += '<section class="card school-block" id="school-prep-block">' +
+      '<div class="card-head"><h3>🎒 준비물 체크</h3>' +
+        '<span class="mini-acts"><button type="button" class="btn btn-secondary btn-small" data-action="open-sheet" data-sheet="school_prep" id="school-prep-add">＋ 준비물 추가</button></span></div>' +
+      '<div class="prep-list" id="school-prep-list" role="group" aria-label="준비물 체크">' + prep.map(schoolPrepRowHtml).join('') + '</div>' +
+      '<p class="muted-small">누르면 체크/해제돼요. 간식 · 교재 · 준비물은 부서마다 기본으로 들어 있어요.</p>' +
+    '</section>';
+    html += '<section class="card school-block" id="school-prayer-block">' +
+      '<div class="card-head"><h3>🙏 부서 기도 제목</h3>' +
+        '<span class="mini-acts"><button type="button" class="btn btn-secondary btn-small" data-action="open-sheet" data-sheet="school_notice" data-kind="prayer" id="school-prayer-add">＋ 기도 제목 추가</button></span></div>' +
+      (prayers.length ? '<div class="notice-list" id="school-prayer-list">' + prayers.map(noticeRowHtml).join('') + '</div>'
+        : '<p class="muted-small">아직 기도 제목이 없어요. 아이들과 부서를 위해 기도할 제목을 적어 보세요.</p>') +
+    '</section>';
+    return html;
+  }
+
+  function schoolView() {
+    var tab = ui.schoolTab === 'notices' ? 'notices' : 'attend';
+    var html = subviewHead('🏫 교회학교 교사 도구함');
+    html += '<p class="privacy-banner" id="school-privacy"><span aria-hidden="true">🔒</span> ' + esc(SCHOOL_PRIVACY) + '</p>';
+    html += '<div class="subchips toolbox-tabs school-tabs" role="tablist" aria-label="교회학교 교사 갈래">' + SCHOOL_TABS.map(function (t) {
+      var on = t.key === tab;
+      return '<button type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" class="chip school-tab' + (on ? ' is-active' : '') + '" data-action="school-tab" data-stab="' + t.key + '">' + t.label + '</button>';
+    }).join('') + '</div>';
+    html += schoolDeptBarHtml();
+    var dept = selectedSchoolDept();
+    if (!dept) {
+      html += schoolDeptEmptyHtml();
+      return html;
+    }
+    if (tab === 'notices') html += schoolNoticesHtml(dept);
+    else html += schoolAttendHtml(dept);
+    return html;
+  }
+
+  /* ---------------------------------------------------------------------------
+     3) 🤝 봉사부 도구함 (주간 당번표 · 준비물·인계 체크)
+     --------------------------------------------------------------------------- */
+
+  function myServiceDepts() {
+    return (S.service_departments || []).filter(function (x) { return x.user_id === myId(); });
+  }
+  function findServiceDept(id) {
+    var arr = S.service_departments || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function selectedServiceDept() {
+    var depts = myServiceDepts();
+    if (!depts.length) { ui.serviceDept = ''; return null; }
+    var cur = ui.serviceDept ? findServiceDept(ui.serviceDept) : null;
+    if (!cur || cur.user_id !== myId()) { cur = depts[0]; ui.serviceDept = cur.id; }
+    return cur;
+  }
+  function deptRotations(deptId) {
+    return (S.service_rotations || []).filter(function (x) { return x.user_id === myId() && x.department_id === deptId; });
+  }
+  function findServiceRotation(id) {
+    var arr = S.service_rotations || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function deptChecklist(deptId) {
+    return (S.service_checklists || []).filter(function (x) { return x.user_id === myId() && x.department_id === deptId; }).sort(byCreatedAsc);
+  }
+  function findServiceCheck(id) {
+    var arr = S.service_checklists || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function rosterGroupNames() {
+    var names = [];
+    function add(n) { n = String(n || '').trim(); if (n && names.indexOf(n) < 0) names.push(n); }
+    myFellowships().forEach(function (g) { add(g.name); });
+    var mk = myMokjang();
+    if (mk && !mk.is_demo && !mk.is_sample) add(mk.name);
+    ROTATION_GROUP_PRESETS.forEach(add);
+    return names;
+  }
+  function rotationsInRange(deptId, r) {
+    return deptRotations(deptId).filter(function (x) { return x.duty_date >= r.start && x.duty_date <= r.end; })
+      .sort(function (a, b) { return String(a.duty_date || '').localeCompare(String(b.duty_date || '')); });
+  }
+  function rotationGroupSummary(list) {
+    if (!list.length) return '아직 정해지지 않았어요';
+    var seen = [];
+    list.forEach(function (x) { if (seen.indexOf(x.group_name) < 0) seen.push(x.group_name); });
+    return seen.join(' · ');
+  }
+
+  async function quickAddServiceDept(name) {
+    var nm = String(name || '').trim();
+    if (!nm) return;
+    if (myServiceDepts().some(function (d) { return d.name === nm; })) { toast('‘' + nm + '’ 봉사 부서가 이미 있어요.'); return; }
+    var nowIso = new Date().toISOString();
+    var saved = await dbAdd('service_departments', { id: uid('svd'), user_id: myId(), name: nm, created_at: nowIso, updated_at: nowIso });
+    ui.tab = 'today'; ui.todaySub = 'service'; ui.serviceTab = 'roster'; ui.serviceDept = saved.id;
+    render();
+    toast('🤝 ‘' + nm + '’ 봉사 부서를 추가했어요.');
+  }
+
+  async function toggleServiceCheck(id) {
+    var it = findServiceCheck(id);
+    if (!it) return;
+    await dbUpdate('service_checklists', id, { is_done: !it.is_done, updated_at: new Date().toISOString() });
+    render();
+    toast(!it.is_done ? '✅ ‘' + it.label + '’ 완료로 체크했어요.' : '‘' + it.label + '’ 체크를 풀었어요.');
+  }
+
+  function serviceToolCard() {
+    if (!serviceModeOn()) return '';
+    var depts = myServiceDepts();
+    var lead;
+    if (!depts.length) {
+      lead = '봉사 부서를 만들고 주간 당번표와 준비물 체크를 챙겨 보세요. 목장 · 남선교회 · 여선교회 로테이션으로 돌릴 수 있어요.';
+    } else {
+      var dept = selectedServiceDept();
+      var thisList = dept ? rotationsInRange(dept.id, thisWeekRange()) : [];
+      lead = '봉사 부서 ' + depts.length + '개 · 이번 주 담당 ' + rotationGroupSummary(thisList) + ' — 주간 당번표와 준비물·인계 체크를 한곳에 모아 두었어요.';
+    }
+    return '<section class="card toolbox-card service-card role-toolbox" id="service-card">' +
+      '<div class="card-head"><h2>🤝 봉사부 도구함</h2></div>' +
+      '<p class="toolbox-lead">' + esc(lead) + '</p>' +
+      '<div class="subchips toolbox-tabs service-tabs" role="tablist" aria-label="봉사부 갈래">' +
+        '<button type="button" role="tab" aria-selected="false" class="chip service-tab" data-action="service-open" data-stab="roster">📆 주간 당번표</button>' +
+        '<button type="button" role="tab" aria-selected="false" class="chip service-tab" data-action="service-open" data-stab="checklist">✅ 준비물 · 인계 체크</button>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function serviceDeptBarHtml() {
+    var depts = myServiceDepts();
+    var cur = selectedServiceDept();
+    var html = '<div class="dept-bar" id="service-dept-bar" role="group" aria-label="봉사 부서 고르기">';
+    html += depts.map(function (d) {
+      var on = !!(cur && cur.id === d.id);
+      return '<button type="button" class="dept-chip service-dept-chip' + (on ? ' is-active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-action="service-dept" data-id="' + esc(d.id) + '">' + esc(d.name) + '</button>';
+    }).join('');
+    html += '<button type="button" class="dept-chip dept-add" data-action="open-sheet" data-sheet="service_dept" id="service-dept-add">＋ 부서 추가</button>';
+    html += '</div>';
+    return html;
+  }
+
+  function serviceDeptEmptyHtml() {
+    return '<section class="card toolbox-empty" id="service-dept-empty">' +
+      '<h3 class="toolbox-empty-title">먼저 봉사 부서를 만들어 주세요</h3>' +
+      '<p class="muted-small">자주 쓰는 봉사 부서 이름을 누르면 바로 추가돼요. 우리 교회에 맞는 부서를 직접 적어도 돼요.</p>' +
+      '<div class="preset-chips" id="service-dept-presets">' + SERVICE_DEPT_PRESETS.map(function (nm) {
+        return '<button type="button" class="preset-chip dept-preset" data-action="service-dept-quick" data-name="' + esc(nm) + '">' + esc(nm) + '</button>';
+      }).join('') + '</div>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="service_dept">＋ 부서 직접 만들기</button>' +
+    '</section>';
+  }
+
+  function rotationRowHtml(x) {
+    var r = thisWeekRange(), n = nextWeekRange();
+    var tag = '';
+    if (x.duty_date >= r.start && x.duty_date <= r.end) tag = '<span class="rotation-tag is-this">이번 주</span>';
+    else if (x.duty_date >= n.start && x.duty_date <= n.end) tag = '<span class="rotation-tag is-next">다음 주</span>';
+    return '<article class="rotation-row" data-rot-id="' + esc(x.id) + '">' +
+      '<div class="rotation-top"><span class="rotation-date">📅 ' + esc(fmtDateKo(x.duty_date)) + '</span>' + tag + '</div>' +
+      '<strong class="rotation-group">' + esc(x.group_name) + '</strong>' +
+      (x.memo ? '<p class="rotation-memo">🔁 <b>대타 · 교대 메모</b> · ' + esc(x.memo) + '</p>' : '') +
+      '<div class="rotation-acts">' +
+        '<button type="button" class="mini-btn" data-action="service-rotation-edit" data-id="' + esc(x.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="service_rotations" data-id="' + esc(x.id) + '">삭제</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function serviceRosterHtml(dept) {
+    var rThis = thisWeekRange(), rNext = nextWeekRange();
+    var all = deptRotations(dept.id).slice().sort(function (a, b) {
+      return String(a.duty_date || '').localeCompare(String(b.duty_date || '')) || String(a.created_at || '').localeCompare(String(b.created_at || ''));
+    });
+    var thisList = rotationsInRange(dept.id, rThis);
+    var nextList = rotationsInRange(dept.id, rNext);
+    var html = '<section class="card roster-now" id="service-roster-now">' +
+      '<div class="roster-week-box" id="service-this-week">' +
+        '<span class="roster-cap">이번 주 담당</span>' +
+        '<strong class="roster-name">' + esc(rotationGroupSummary(thisList)) + '</strong>' +
+        '<span class="roster-range">' + esc(fmtDateKo(rThis.start)) + ' ~ ' + esc(fmtDateKo(rThis.end)) + '</span>' +
+      '</div>' +
+      '<div class="roster-week-box is-next" id="service-next-week">' +
+        '<span class="roster-cap">다음 주 담당</span>' +
+        '<strong class="roster-name">' + esc(rotationGroupSummary(nextList)) + '</strong>' +
+        '<span class="roster-range">' + esc(fmtDateKo(rNext.start)) + ' ~ ' + esc(fmtDateKo(rNext.end)) + '</span>' +
+      '</div>' +
+    '</section>';
+    html += '<div class="btn-row">' +
+      '<button type="button" class="btn btn-primary btn-small" data-action="open-sheet" data-sheet="service_rotation" id="service-rotation-add">＋ 당번 배정</button>' +
+      '<button type="button" class="btn btn-secondary btn-small" data-action="share-text" data-share-kind="service-roster" id="service-roster-share">📤 당번표 공유</button>' +
+    '</div>';
+    html += '<p class="note-count muted-small" id="service-rotation-count">' + esc(dept.name) + ' 당번 ' + all.length + '건</p>';
+    if (!all.length) {
+      html += emptyBox('📆', '아직 배정한 당번이 없어요', '‘＋ 당번 배정’을 눌러 날짜와 담당 목장 · 남선교회 · 여선교회(또는 직접 만든 팀)를 골라 보세요.');
+    } else {
+      html += '<div class="rotation-list" id="service-rotation-list">' + all.map(rotationRowHtml).join('') + '</div>';
+    }
+    return html;
+  }
+
+  function serviceChecklistHtml(dept) {
+    var items = deptChecklist(dept.id);
+    var html = '<section class="card school-block" id="service-check-block">' +
+      '<div class="card-head"><h3>✅ ' + esc(dept.name) + ' 준비물 · 인계 체크</h3>' +
+        '<span class="mini-acts"><button type="button" class="btn btn-secondary btn-small" data-action="open-sheet" data-sheet="service_check" id="service-check-add">＋ 항목 추가</button></span></div>';
+    if (!items.length) {
+      html += emptyBox('✅', '아직 준비물 · 인계 항목이 없어요', '‘＋ 항목 추가’를 눌러 예) 식기 준비 · 청소도구 · 주차 안내판 · 열쇠 인계 같은 항목을 적어 보세요.');
+    } else {
+      html += '<div class="prep-list" id="service-check-list" role="group" aria-label="준비물 · 인계 체크">' + items.map(function (it) {
+        return '<div class="prep-row' + (it.is_done ? ' is-done' : '') + '" data-check-id="' + esc(it.id) + '">' +
+          '<button type="button" class="prep-chip' + (it.is_done ? ' is-done' : '') + '" aria-pressed="' + (it.is_done ? 'true' : 'false') + '" data-action="service-check" data-id="' + esc(it.id) + '">' +
+            '<span class="prep-box" aria-hidden="true">' + (it.is_done ? '✓' : '') + '</span>' + esc(it.label) +
+          '</button>' +
+          '<button type="button" class="icon-del prep-del" aria-label="' + esc(it.label) + ' 항목 삭제" data-action="del" data-collection="service_checklists" data-id="' + esc(it.id) + '">✕</button>' +
+        '</div>';
+      }).join('') + '</div>';
+    }
+    html += '<p class="muted-small">누르면 체크/해제돼요. 대타·교대 메모는 [주간 당번표]의 배정 고치기에서 남길 수 있어요.</p>' +
+    '</section>';
+    return html;
+  }
+
+  function serviceView() {
+    var tab = ui.serviceTab === 'checklist' ? 'checklist' : 'roster';
+    var html = subviewHead('🤝 봉사부 도구함');
+    html += '<p class="subview-sub">봉사 부서와 주간 당번표, 준비물·인계 체크를 한곳에 모아 두었어요. 목장 · 남선교회 · 여선교회 로테이션으로 돌려 보세요.</p>';
+    html += '<div class="subchips toolbox-tabs service-tabs" role="tablist" aria-label="봉사부 갈래">' + SERVICE_TABS.map(function (t) {
+      var on = t.key === tab;
+      return '<button type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" class="chip service-tab' + (on ? ' is-active' : '') + '" data-action="service-tab" data-stab="' + t.key + '">' + t.label + '</button>';
+    }).join('') + '</div>';
+    html += serviceDeptBarHtml();
+    var dept = selectedServiceDept();
+    if (!dept) {
+      html += serviceDeptEmptyHtml();
+      return html;
+    }
+    html += '<div class="class-manage-row service-dept-manage" id="service-dept-manage">' +
+      '<button type="button" class="mini-btn" data-action="service-dept-edit" data-id="' + esc(dept.id) + '">✏️ 부서 이름 바꾸기</button>' +
+      '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="service_departments" data-id="' + esc(dept.id) + '">부서 삭제</button>' +
+    '</div>';
+    if (tab === 'checklist') html += serviceChecklistHtml(dept);
+    else html += serviceRosterHtml(dept);
+    return html;
+  }
+
+  function serviceRosterShareText() {
+    var dept = selectedServiceDept();
+    if (!dept) return '';
+    var all = deptRotations(dept.id).slice().sort(function (a, b) { return String(a.duty_date || '').localeCompare(String(b.duty_date || '')); });
+    if (!all.length) return '';
+    var rThis = thisWeekRange(), rNext = nextWeekRange();
+    var lines = ['🤝 ' + dept.name + ' 봉사 당번표'];
+    lines.push('· 이번 주 (' + fmtDateKo(rThis.start) + ' ~ ' + fmtDateKo(rThis.end) + '): ' + rotationGroupSummary(rotationsInRange(dept.id, rThis)));
+    lines.push('· 다음 주 (' + fmtDateKo(rNext.start) + ' ~ ' + fmtDateKo(rNext.end) + '): ' + rotationGroupSummary(rotationsInRange(dept.id, rNext)));
+    lines.push('');
+    lines.push('📆 전체 일정');
+    all.forEach(function (x) {
+      lines.push('· ' + fmtDateKo(x.duty_date) + ' — ' + x.group_name + (x.memo ? ' (' + x.memo + ')' : ''));
+    });
+    lines.push('');
+    lines.push('— ' + APP_CONFIG.appName);
+    return lines.join('\n');
+  }
+
+  /* ---------------------------------------------------------------------------
+     4) 📋 이번 주 예배 순서표 (모든 성도님께 보여요)
+     --------------------------------------------------------------------------- */
+
+  function myWorshipOrders() {
+    return (S.worship_orders || []).filter(function (x) { return x.user_id === myId(); });
+  }
+  function findWorshipOrder(id) {
+    var arr = S.worship_orders || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function orderSortAsc(a, b) {
+    return String(a.service_date || '').localeCompare(String(b.service_date || '')) ||
+      String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  }
+  function orderSortDesc(a, b) { return orderSortAsc(b, a); }
+
+  function orderRowHtml(label, val, extra) {
+    return '<div class="order-row"><dt>' + esc(label) + '</dt><dd>' + (val ? esc(val) + (extra || '') : '—' + (extra || '')) + '</dd></div>';
+  }
+
+  function orderCardHtml(o) {
+    var vUrl = o.scripture ? verseLinkFromRef(o.scripture) : '';
+    var sermonBits = [];
+    if (o.preacher) sermonBits.push('<strong>' + esc(o.preacher) + '</strong>');
+    if (o.scripture) sermonBits.push('<b class="order-scripture">' + esc(o.scripture) + '</b> ' + verseLinkHtml(vUrl));
+    var sermonHtml = sermonBits.length ? sermonBits.join(' · ') : '—';
+    return '<article class="card order-card" data-order-id="' + esc(o.id) + '">' +
+      '<div class="order-head">' +
+        '<span class="order-date">📅 ' + esc(fmtDateKo(o.service_date)) + '</span>' +
+        '<h3 class="order-name">⛪ ' + esc(o.service_name || '예배') + '</h3>' +
+      '</div>' +
+      '<dl class="order-rows">' +
+        orderRowHtml('사회 · 인도', o.presider) +
+        orderRowHtml('대표기도', o.prayer) +
+        '<div class="order-row"><dt>설교</dt><dd>' + sermonHtml + '</dd></div>' +
+        orderRowHtml('성가대 찬양', o.choir) +
+        orderRowHtml('반주 (피아노 · 오르간)', o.pianist) +
+        orderRowHtml('방송 · 음향', o.media) +
+        '<div class="order-row' + (o.notes ? ' order-notes' : '') + '"><dt>광고 · 특송 · 메모</dt><dd>' + (o.notes ? esc(o.notes) : '—') + '</dd></div>' +
+      '</dl>' +
+      '<div class="order-acts">' +
+        '<button type="button" class="mini-btn" data-action="order-edit" data-id="' + esc(o.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="worship_orders" data-id="' + esc(o.id) + '">삭제</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function worshipOrderShortcutCard() {
+    var r = thisWeekRange();
+    var list = myWorshipOrders().filter(function (o) { return o.service_date >= r.start && o.service_date <= r.end; }).sort(orderSortAsc);
+    var summary;
+    if (list.length) {
+      var o = list[0];
+      summary = dateYmdKo(o.service_date) + ' · ' + (o.service_name || '예배') + (o.preacher ? ' · 설교 ' + o.preacher : '') + (o.scripture ? ' (' + o.scripture + ')' : '');
+    } else {
+      summary = '이번 주 주보 순서를 적어 두면 여기에 한눈에 보여요';
+    }
+    return '<section class="card order-shortcut-card" id="worship-order-shortcut">' +
+      '<button type="button" class="dayhub-btn dh-gold order-shortcut-btn" data-action="today-sub" data-sub="order" id="home-order-link">' +
+        '<span class="dh-ico" aria-hidden="true">📋</span>' +
+        '<span class="dh-text"><strong>이번 주 예배 순서표</strong><span>' + esc(summary) + '</span></span>' +
+        '<span class="dh-go" aria-hidden="true">›</span>' +
+      '</button>' +
+    '</section>';
+  }
+
+  function worshipOrderBody() {
+    var all = myWorshipOrders();
+    var r = thisWeekRange();
+    var weekList = all.filter(function (o) { return o.service_date >= r.start && o.service_date <= r.end; }).sort(orderSortAsc);
+    var otherList = all.filter(function (o) { return !(o.service_date >= r.start && o.service_date <= r.end); }).sort(orderSortDesc);
+    var html = '<div class="toolbox-tools">' +
+      '<div class="btn-row">' +
+        '<button type="button" class="btn btn-primary btn-small" data-action="open-sheet" data-sheet="worship_order" id="order-add-btn">＋ 예배 순서 추가</button>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="share-text" data-share-kind="worship-order" id="order-share-btn">📤 주보 순서 공유</button>' +
+      '</div>' +
+      '<p class="toolbox-range" id="order-week-range">📅 이번 주 · ' + esc(fmtDateKo(r.start)) + ' ~ ' + esc(fmtDateKo(r.end)) + '</p>' +
+    '</div>';
+    if (weekList.length) {
+      html += '<div class="order-list" id="order-week-list">' + weekList.map(orderCardHtml).join('') + '</div>';
+    } else {
+      html += '<div class="empty" id="order-week-empty"><span class="empty-emoji" aria-hidden="true">📋</span><strong>이번 주 예배 순서가 아직 없어요</strong><span>‘＋ 예배 순서 추가’를 눌러 이번 주 주보 순서를 적어 보세요.</span></div>';
+    }
+    if (otherList.length) {
+      html += '<h3 class="section-subtitle">📅 다른 주 예배 순서</h3><div class="order-list" id="order-other-list">' + otherList.map(orderCardHtml).join('') + '</div>';
+    }
+    html += '<p class="muted-small">📋 예배 순서표는 공동체 모두 함께 보는 주보예요. 개인 사연이나 연락처는 적지 마세요. 성경 본문은 대한성서공회 공식 페이지(개역개정 ↗)로만 연결해요.</p>';
+    return html;
+  }
+
+  function worshipOrderView() {
+    return subviewHead('📋 이번 주 예배 순서표') + worshipOrderBody();
+  }
+
+  function orderOneText(o) {
+    var lines = [];
+    lines.push('📋 [' + dateYmdKo(o.service_date) + ' · ' + (o.service_name || '예배') + ']');
+    lines.push('· 사회 · 인도: ' + (o.presider || '—'));
+    lines.push('· 대표기도: ' + (o.prayer || '—'));
+    var sermon = [];
+    if (o.preacher) sermon.push(o.preacher);
+    if (o.scripture) sermon.push(o.scripture + (verseLinkFromRef(o.scripture) ? ' (개역개정: ' + verseLinkFromRef(o.scripture) + ')' : ''));
+    lines.push('· 설교: ' + (sermon.length ? sermon.join(' · ') : '—'));
+    lines.push('· 성가대 찬양: ' + (o.choir || '—'));
+    lines.push('· 반주 (피아노 · 오르간): ' + (o.pianist || '—'));
+    lines.push('· 방송 · 음향: ' + (o.media || '—'));
+    lines.push('· 광고 · 특송 · 메모: ' + (o.notes || '—'));
+    return lines.join('\n');
+  }
+
+  function worshipOrderShareText() {
+    var all = myWorshipOrders();
+    if (!all.length) return '';
+    var r = thisWeekRange();
+    var weekList = all.filter(function (o) { return o.service_date >= r.start && o.service_date <= r.end; }).sort(orderSortAsc);
+    var pick = weekList;
+    if (!pick.length) {
+      var t = today();
+      var byNear = all.slice().sort(function (a, b) {
+        function dist(x) { return Math.abs(Math.round((parseYmd(x.service_date).getTime() - parseYmd(t).getTime()) / 86400000)); }
+        return dist(a) - dist(b);
+      });
+      pick = [byNear[0]];
+    }
+    var blocks = pick.map(orderOneText);
+    blocks.push('— ' + APP_CONFIG.appName);
+    return blocks.join('\n\n');
+  }
+
+  /* ---------------------------------------------------------------------------
+     5) 🤝 모임 · 선교회 (목장 탭 안)
+     --------------------------------------------------------------------------- */
+
+  function myFellowships() {
+    return (S.fellowship_groups || []).filter(function (x) { return x.user_id === myId(); }).sort(byCreatedAsc);
+  }
+  function findFellowship(id) {
+    var arr = S.fellowship_groups || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function fellowshipMeetText(g) {
+    var parts = [];
+    if (g.meeting_date) parts.push(fmtDateKo(g.meeting_date));
+    if (g.meeting_note) parts.push(g.meeting_note);
+    return parts.join(' · ');
+  }
+  function fellowshipItemHtml(g) {
+    var meet = fellowshipMeetText(g);
+    return '<article class="fellowship-item" data-fellowship-id="' + esc(g.id) + '">' +
+      '<div class="fellowship-top"><span class="fellowship-type">' + esc(g.group_type || '모임') + '</span><strong class="fellowship-name">' + esc(g.name) + '</strong></div>' +
+      (meet ? '<p class="fellowship-meet">📅 ' + esc(meet) + '</p>' : '') +
+      (g.memo ? '<p class="fellowship-memo">' + esc(g.memo) + '</p>' : '') +
+      '<div class="fellowship-acts">' +
+        '<button type="button" class="mini-btn" data-action="fellowship-edit" data-id="' + esc(g.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="fellowship_groups" data-id="' + esc(g.id) + '">삭제</button>' +
+      '</div>' +
+    '</article>';
+  }
+  function fellowshipSectionHtml() {
+    var list = myFellowships();
+    var html = '<section class="card fellowship-card" id="fellowship-section">' +
+      '<div class="card-head"><h2>🤝 모임 · 선교회</h2><span class="muted-small">' + list.length + '개 모임</span></div>' +
+      '<p class="fellowship-lead">목장·구역·셀과 함께 남선교회·여선교회 같은 모임을 자유롭게 추가해요. 여기서 만든 모임은 봉사부 당번표 담당 고르기에도 자동으로 보여요.</p>' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="fellowship_group" id="fellowship-add-btn">＋ 모임 · 선교회 추가</button>';
+    if (!list.length) {
+      html += emptyBox('🤝', '아직 모임 · 선교회가 없어요', '‘＋ 모임 · 선교회 추가’를 눌러 1남선교회 · 2여선교회 · 사랑목장 같은 모임을 만들어 보세요.');
+    } else {
+      html += '<div class="fellowship-list" id="fellowship-list">' + list.map(fellowshipItemHtml).join('') + '</div>';
+    }
+    html += '<p class="muted-small">📌 모임 기록은 이 기기에 저장돼요. 모임을 지워도 이미 만든 당번표의 담당 이름은 그대로 남아요.</p>' +
+    '</section>';
+    return html;
+  }
+
+  /* ---------------------------------------------------------------------------
+     6) 🔗 우리 교회 SNS 바로가기 (⚙ 설정에서 넣은 주소만 · 없으면 안내 한 줄)
+     --------------------------------------------------------------------------- */
+
+  function churchSns() {
+    var d = (Prefs.data && Prefs.data.church_sns) || {};
+    var out = {};
+    SNS_ITEMS.forEach(function (it) {
+      var v = String(d[it.key] || '').trim();
+      out[it.key] = isHttpUrl(v) ? v : '';
+    });
+    return out;
+  }
+  function snsConfigured(sns) {
+    return SNS_ITEMS.some(function (it) { return !!sns[it.key]; });
+  }
+  function snsBarHtml() {
+    var sns = churchSns();
+    if (!snsConfigured(sns)) {
+      return '<div class="sns-hint" id="home-sns-hint">' +
+        '<button type="button" class="sns-hint-btn" data-action="open-sheet" data-sheet="settings">' + esc(HOME_SNS_HINT) + '</button>' +
+      '</div>';
+    }
+    return '<nav class="sns-bar" id="home-sns-bar" aria-label="우리 교회 SNS 바로가기">' +
+      '<span class="sns-cap">우리 교회 SNS</span>' +
+      '<div class="sns-pills">' + SNS_ITEMS.filter(function (it) { return !!sns[it.key]; }).map(function (it) {
+        return '<a class="sns-pill ' + it.cls + '" data-sns="' + it.key + '" href="' + esc(sns[it.key]) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(it.label) + ' 바로가기">' + it.icon + ' ' + esc(it.label) + '</a>';
+      }).join('') +
+      '<button type="button" class="sns-edit" data-action="open-sheet" data-sheet="settings" aria-label="SNS 바로가기 설정">⚙</button></div>' +
+    '</nav>';
+  }
+  function syncSideSns() {
+    var box = document.getElementById('side-sns');
+    if (!box) return;
+    var sns = churchSns();
+    if (!snsConfigured(sns)) { box.innerHTML = ''; box.style.display = 'none'; return; }
+    box.style.display = '';
+    box.innerHTML = '<span class="side-sns-cap">우리 교회 SNS</span><div class="side-sns-row">' + SNS_ITEMS.filter(function (it) { return !!sns[it.key]; }).map(function (it) {
+      return '<a class="sns-pill sns-pill-sm ' + it.cls + '" data-sns="' + it.key + '" href="' + esc(sns[it.key]) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(it.label) + ' 바로가기" title="' + esc(it.label) + '">' + it.icon + '</a>';
+    }).join('') + '</div>';
+  }
+
+  // 💻 PC 사이드바 ‘바로가기’ — 켠 모드의 도구함만 조용히 끼워 넣고, 끄면 뺍니다.
+  var V30_SIDE_LINKS = [
+    { id: 'side-choir-link', sub: 'choir', icon: '🎶', label: '성가대·찬양단', on: choirModeOn },
+    { id: 'side-school-link', sub: 'school', icon: '🏫', label: '교회학교 교사', on: schoolModeOn },
+    { id: 'side-service-link', sub: 'service', icon: '🤝', label: '봉사부', on: serviceModeOn }
+  ];
+  function syncRoleSideLinks() {
+    var nav = document.querySelector('#side-nav .side-group[aria-label="바로가기"]');
+    if (!nav) return;
+    V30_SIDE_LINKS.forEach(function (d) {
+      var ex = document.getElementById(d.id);
+      if (!d.on()) {
+        if (ex && ex.parentNode) ex.parentNode.removeChild(ex);
+        return;
+      }
+      if (ex) return;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.id = d.id;
+      b.className = 'side-item side-short';
+      b.setAttribute('data-action', 'today-sub');
+      b.setAttribute('data-sub', d.sub);
+      b.setAttribute('data-side-sub', d.sub);
+      b.innerHTML = '<span class="side-ico" aria-hidden="true">' + d.icon + '</span>' + d.label;
+      nav.appendChild(b);
+    });
+  }
+
+  /* ---------------------------------------------------------------------------
+     7) v0.3.0 입력 시트 필드
+     --------------------------------------------------------------------------- */
+
+  function choirSongFields(ctx) {
+    var s = ctx.id ? findChoirSong(ctx.id) : null;
+    var svc = s ? (s.service_type || CHOIR_SERVICES[0]) : CHOIR_SERVICES[0];
+    if (CHOIR_SERVICES.indexOf(svc) < 0) svc = CHOIR_SERVICES[0];
+    var sea = s ? choirSeason(s) : CHOIR_SEASONS[0];
+    var svcOpts = CHOIR_SERVICES.map(function (x) { return '<option value="' + esc(x) + '"' + (x === svc ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
+    var seaOpts = CHOIR_SEASONS.map(function (x) { return '<option value="' + esc(x) + '"' + (x === sea ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('');
+    var links = CHOIR_PARTS.map(function (p) {
+      return '<div class="form-row"><label class="form-label" for="f-cs-' + p.key + '">' + p.emoji + ' ' + p.label + ' 연습 링크 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-cs-' + p.key + '" type="url" inputmode="url" name="link_' + p.key + '" maxlength="300" placeholder="https://youtu.be/... (선택)" autocomplete="off" value="' + esc(s ? (s['link_' + p.key] || '') : '') + '"></div>';
+    }).join('');
+    return '<div class="form-grid-2">' +
+        '<div class="form-row is-half"><label class="form-label" for="f-cs-date">예배 날짜 (필수)</label>' +
+          '<input class="form-input" id="f-cs-date" type="date" name="worship_date" value="' + esc(s ? (s.worship_date || today()) : nearestSundayYmd()) + '"></div>' +
+        '<div class="form-row is-half"><label class="form-label" for="f-cs-service">예배 구분</label>' +
+          '<select class="form-select" id="f-cs-service" name="service_type">' + svcOpts + '</select></div>' +
+      '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-cs-season">절기 태그</label>' +
+        '<select class="form-select" id="f-cs-season" name="season">' + seaOpts + '</select>' +
+        '<p class="form-help">부활절·추수감사·성탄절 같은 절기를 골라 두면 해마다 같은 절기에 지난 선곡을 겹치지 않게 찾아볼 수 있어요.</p></div>' +
+      '<div class="form-row"><label class="form-label" for="f-cs-title">찬양 제목 (필수)</label>' +
+        '<input class="form-input" id="f-cs-title" type="text" name="title" maxlength="80" placeholder="예) 주 은혜임을" value="' + esc(s ? (s.title || '') : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-cs-conductor">지휘 메모 <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-cs-conductor" name="conductor_note" maxlength="300" rows="2" placeholder="예) 2절부터 여리게 · 후렴에서 서로 눈 마주치기">' + esc(s ? (s.conductor_note || '') : '') + '</textarea></div>' +
+      '<div class="form-row"><label class="form-label" for="f-cs-rehearsal">연습 시간 · 메모 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-cs-rehearsal" type="text" name="rehearsal_note" maxlength="120" placeholder="예) 수요 저녁 8시 성가대 연습실 · 30분" value="' + esc(s ? (s.rehearsal_note || '') : '') + '"></div>' +
+      links +
+      '<p class="form-help">🎧 파트 연습 링크(소프라노·알토·테너·베이스·합창)는 모두 선택이에요. https://youtu.be/... 또는 https://youtube.com/... 유튜브 공식 영상 주소만 받고, 누르면 새 창으로 안전하게 열려요.</p>';
+  }
+
+  function schoolDeptFields(ctx) {
+    var d = ctx.id ? findSchoolDept(ctx.id) : null;
+    var presets = SCHOOL_DEPT_PRESETS.map(function (p) {
+      return '<button type="button" class="preset-chip dept-preset" data-action="school-dept-preset" data-name="' + esc(p.name) + '" data-age="' + esc(p.age) + '">' + esc(p.name) + '</button>';
+    }).join('');
+    return '<div class="form-row"><span class="form-label">자주 쓰는 부서 이름 <span class="opt">(누르면 아래 칸에 채워져요)</span></span>' +
+        '<div class="preset-chips" id="school-dept-preset-chips">' + presets + '</div></div>' +
+      '<div class="form-row"><label class="form-label" for="f-sd-name">부서 이름 (필수)</label>' +
+        '<input class="form-input" id="f-sd-name" type="text" name="name" maxlength="30" placeholder="예) 청년1부(25세↓) · 유아부 · 초등부" value="' + esc(d ? d.name : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-sd-age">연령 · 안내 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-sd-age" type="text" name="age_label" maxlength="30" placeholder="예) 8~13세 · 초등 1~6학년" value="' + esc(d ? (d.age_label || '') : '') + '"></div>' +
+      '<p class="form-help">🔒 ' + esc(SCHOOL_PRIVACY) + ' 부서 이름은 나중에 언제든 바꾸거나 지울 수 있어요.</p>';
+  }
+
+  function schoolClassFields(ctx) {
+    var c = ctx.id ? findSchoolClass(ctx.id) : null;
+    return '<div class="form-row"><label class="form-label" for="f-scl-name">반 이름 (필수)</label>' +
+        '<input class="form-input" id="f-scl-name" type="text" name="name" maxlength="20" placeholder="예) 초등 1반 · 믿음반 · 꿈나무반" value="' + esc(c ? c.name : '') + '"></div>' +
+      '<p class="form-help">반은 부서 안에서 자유롭게 추가·이름 바꾸기·삭제할 수 있어요. 반을 지워도 학생은 ‘반 미정’으로 남아요.</p>';
+  }
+
+  function schoolStudentFields(ctx) {
+    var st = ctx.id ? findSchoolStudent(ctx.id) : null;
+    var dept = selectedSchoolDept();
+    var classes = dept ? deptClasses(dept.id) : [];
+    var curCls = st ? (st.class_id || '') : '';
+    var opts = '<option value="">반 미정</option>' + classes.map(function (c) {
+      return '<option value="' + esc(c.id) + '"' + (c.id === curCls ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+    }).join('');
+    return '<div class="form-row"><label class="form-label" for="f-ss-name">학생 이름 (필수)</label>' +
+        '<input class="form-input" id="f-ss-name" type="text" name="name" maxlength="20" placeholder="예) 김은혜" value="' + esc(st ? st.name : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-ss-class">반</label>' +
+        '<select class="form-select" id="f-ss-class" name="class_id">' + opts + '</select>' +
+        '<p class="form-help">반은 [반 · 학생 출석부]의 ‘＋ 반 추가’에서 먼저 만들 수 있어요. 반이 없으면 ‘반 미정’으로 저장돼요.</p></div>' +
+      '<p class="form-help">🔒 ' + esc(SCHOOL_PRIVACY) + '</p>';
+  }
+
+  function schoolNoticeFields(ctx) {
+    var it = ctx.id ? findSchoolNotice(ctx.id) : null;
+    var isPrayer = schoolNoticeKindOf(ctx) === 'prayer';
+    return '<input type="hidden" name="kind" value="' + (isPrayer ? 'prayer' : 'notice') + '">' +
+      '<div class="form-row"><label class="form-label" for="f-sn-title">' + (isPrayer ? '기도 제목' : '소식 제목') + ' <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-sn-title" type="text" name="title" maxlength="60" placeholder="' + (isPrayer ? '예) 겨울 방학을 안전하게' : '예) 1월 둘째 주일 예배 후 간식 나눔') + '" value="' + esc(it ? (it.title || '') : '') + '"></div>' +
+      (isPrayer ? '' : '<div class="form-row"><label class="form-label" for="f-sn-date">행사 날짜 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-sn-date" type="date" name="event_date" value="' + esc(it ? (it.event_date || '') : '') + '"></div>') +
+      '<div class="form-row"><label class="form-label" for="f-sn-body">' + (isPrayer ? '기도 제목 내용 (필수)' : '소식 내용') + '</label>' +
+        '<textarea class="form-textarea" id="f-sn-body" name="body" maxlength="400" rows="3" placeholder="' + (isPrayer ? '아이들과 부서를 위해 기도할 제목을 적어 보세요.' : '행사 · 모임 · 알림을 짧게 적어 보세요.') + '">' + esc(it ? (it.body || '') : '') + '</textarea></div>' +
+      '<p class="form-help">🔒 ' + esc(SCHOOL_PRIVACY) + '</p>';
+  }
+
+  function schoolPrepFields() {
+    return '<div class="form-row"><label class="form-label" for="f-sp-label">준비물 · 확인 항목 (필수)</label>' +
+        '<input class="form-input" id="f-sp-label" type="text" name="label" maxlength="30" placeholder="예) 이름표 · 색연필 · 간식 상자"></div>' +
+      '<p class="form-help">간식 · 교재 · 준비물은 부서마다 기본으로 들어 있어요. 필요한 항목을 더해 체크리스트로 써 보세요.</p>';
+  }
+
+  function serviceDeptFields(ctx) {
+    var d = ctx.id ? findServiceDept(ctx.id) : null;
+    var presets = SERVICE_DEPT_PRESETS.map(function (nm) {
+      return '<button type="button" class="preset-chip dept-preset" data-action="service-dept-preset" data-name="' + esc(nm) + '">' + esc(nm) + '</button>';
+    }).join('');
+    return '<div class="form-row"><span class="form-label">자주 쓰는 봉사 부서 <span class="opt">(누르면 아래 칸에 채워져요)</span></span>' +
+        '<div class="preset-chips" id="service-dept-preset-chips">' + presets + '</div></div>' +
+      '<div class="form-row"><label class="form-label" for="f-svd-name">봉사 부서 이름 (필수)</label>' +
+        '<input class="form-input" id="f-svd-name" type="text" name="name" maxlength="30" placeholder="예) 식사·주방 · 주차 · 안내" value="' + esc(d ? d.name : '') + '"></div>' +
+      '<p class="form-help">우리 교회 형편에 맞게 부서를 자유롭게 만들고 이름을 바꿀 수 있어요.</p>';
+  }
+
+  function serviceRotationFields(ctx) {
+    var r = ctx.id ? findServiceRotation(ctx.id) : null;
+    var depts = myServiceDepts();
+    var curDept = (r && r.department_id) || ui.serviceDept || (depts[0] ? depts[0].id : '');
+    var deptOpts = depts.map(function (d) {
+      return '<option value="' + esc(d.id) + '"' + (d.id === curDept ? ' selected' : '') + '>' + esc(d.name) + '</option>';
+    }).join('');
+    var names = rosterGroupNames();
+    var curGroup = r ? (names.indexOf(r.group_name) >= 0 ? r.group_name : '__custom__') : (names[0] || '__custom__');
+    var groupOpts = names.map(function (nm) {
+      return '<option value="' + esc(nm) + '"' + (nm === curGroup ? ' selected' : '') + '>' + esc(nm) + '</option>';
+    }).join('') + '<option value="__custom__"' + (curGroup === '__custom__' ? ' selected' : '') + '>✏️ 직접 입력 (팀 이름)</option>';
+    var defDate = r ? (r.duty_date || '') : thisWeekRange().end;
+    return '<div class="form-grid-2">' +
+        '<div class="form-row is-half"><label class="form-label" for="f-sr-dept">봉사 부서</label>' +
+          '<select class="form-select" id="f-sr-dept" name="department_id">' + deptOpts + '</select></div>' +
+        '<div class="form-row is-half"><label class="form-label" for="f-sr-date">담당 날짜 (필수)</label>' +
+          '<input class="form-input" id="f-sr-date" type="date" name="duty_date" value="' + esc(defDate) + '"></div>' +
+      '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-sr-group">담당 모임 · 팀</label>' +
+        '<select class="form-select" id="f-sr-group" name="group_name">' + groupOpts + '</select>' +
+        '<input class="form-input" id="f-sr-custom" type="text" name="custom_group" maxlength="30" placeholder="직접 입력 — 예) 3조 · 청년팀" value="' + esc(r && curGroup === '__custom__' ? r.group_name : '') + '">' +
+        '<p class="form-help">목장·남선교회·여선교회 같은 모임은 [목장] 탭의 🤝 모임 · 선교회에서 추가하면 여기에 자동으로 보여요. ‘직접 입력’을 골랐을 때만 아래 칸에 팀 이름을 적어 주세요.</p></div>' +
+      '<div class="form-row"><label class="form-label" for="f-sr-memo">대타 · 교대 메모 <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-sr-memo" name="memo" maxlength="200" rows="2" placeholder="예) 2/8 사랑목장 → 은혜목장 대타 · 열쇠는 안내실에 인계">' + esc(r ? (r.memo || '') : '') + '</textarea></div>';
+  }
+
+  function serviceCheckFields() {
+    return '<div class="form-row"><label class="form-label" for="f-sch-label">준비물 · 인계 항목 (필수)</label>' +
+        '<input class="form-input" id="f-sch-label" type="text" name="label" maxlength="30" placeholder="예) 식기 준비 · 청소도구 · 주차 안내판 · 열쇠 인계"></div>' +
+      '<p class="form-help">항목을 누르면 체크/해제돼요. 부서마다 따로 관리해요.</p>';
+  }
+
+  function worshipOrderFields(ctx) {
+    var o = ctx.id ? findWorshipOrder(ctx.id) : null;
+    woRefUsed = !!(o && o.scripture);
+    ref3Touched['f-wo'] = woRefUsed;
+    var svcList = ORDER_SERVICES.map(function (x) { return '<option value="' + esc(x) + '"></option>'; }).join('');
+    return '<div class="form-grid-2">' +
+        '<div class="form-row is-half"><label class="form-label" for="f-wo-date">예배 날짜 (필수)</label>' +
+          '<input class="form-input" id="f-wo-date" type="date" name="service_date" value="' + esc(o ? (o.service_date || today()) : nearestSundayYmd()) + '"></div>' +
+        '<div class="form-row is-half"><label class="form-label" for="f-wo-name">예배 이름</label>' +
+          '<input class="form-input" id="f-wo-name" type="text" name="service_name" list="wo-service-list" maxlength="40" placeholder="예) 주일 오전 예배" value="' + esc(o ? (o.service_name || '주일 오전 예배') : '주일 오전 예배') + '">' +
+          '<datalist id="wo-service-list">' + svcList + '</datalist></div>' +
+      '</div>' +
+      '<div class="form-grid-2">' +
+        '<div class="form-row is-half"><label class="form-label" for="f-wo-presider">사회 · 인도 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-wo-presider" type="text" name="presider" maxlength="40" placeholder="예) 이은혜 장로" value="' + esc(o ? (o.presider || '') : '') + '"></div>' +
+        '<div class="form-row is-half"><label class="form-label" for="f-wo-prayer">대표기도 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-wo-prayer" type="text" name="prayer" maxlength="40" placeholder="예) 김믿음 안수집사" value="' + esc(o ? (o.prayer || '') : '') + '"></div>' +
+      '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-wo-preacher">설교자 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-wo-preacher" type="text" name="preacher" maxlength="40" placeholder="예) 박은총 목사" value="' + esc(o ? (o.preacher || '') : '') + '"></div>' +
+      '<div class="form-row"><span class="form-label" id="f-wo-ref-label">설교 본문 <span class="opt">(책 · 장 · 절)</span></span>' +
+        ref3Html('f-wo') +
+        '<p class="range-preview" id="wo-ref-preview" aria-live="polite">📖 ' + esc(o && o.scripture ? o.scripture : verseSpanText(normalizeVerseSpan({}))) + '</p>' +
+        '<p class="form-help">책을 고르면 그 책의 장 수만큼 장 선택지가 바뀌어요. <b>절</b>을 비워 두면 그 장 전체로 적히고, 적으면 <b>개역개정 ↗</b> 링크가 그 절에서 열려요.</p></div>' +
+      '<div class="form-grid-2">' +
+        '<div class="form-row is-half"><label class="form-label" for="f-wo-choir">성가대 찬양 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-wo-choir" type="text" name="choir" maxlength="80" placeholder="예) 성가대 — 주 은혜임을" value="' + esc(o ? (o.choir || '') : '') + '"></div>' +
+        '<div class="form-row is-half"><label class="form-label" for="f-wo-pianist">반주 (피아노 · 오르간) <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-wo-pianist" type="text" name="pianist" maxlength="80" placeholder="예) 피아노 김소망 · 오르간 이은혜" value="' + esc(o ? (o.pianist || '') : '') + '"></div>' +
+      '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-wo-media">방송 · 음향 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-wo-media" type="text" name="media" maxlength="80" placeholder="예) 음향 박평안 · 방송 송출 김기쁨" value="' + esc(o ? (o.media || '') : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-wo-notes">광고 · 특송 · 메모 <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-wo-notes" name="notes" maxlength="500" rows="2" placeholder="예) 다음 주 광고 · 특송 유치부 · 오후 모임 안내">' + esc(o ? (o.notes || '') : '') + '</textarea></div>' +
+      '<p class="form-help">📋 예배 순서표는 공동체 모두 함께 보는 주보예요. 개인 사연·연락처는 적지 마세요. 성경 본문은 대한성서공회 공식 페이지로만 연결해요.</p>';
+  }
+
+  function fellowshipGroupFields(ctx) {
+    var g = ctx.id ? findFellowship(ctx.id) : null;
+    var tp = g ? (g.group_type || FELLOWSHIP_TYPES[0]) : FELLOWSHIP_TYPES[0];
+    if (FELLOWSHIP_TYPES.indexOf(tp) < 0) tp = FELLOWSHIP_TYPES[0];
+    return '<div class="form-row"><span class="form-label">모임 종류</span>' + radioChips('group_type', FELLOWSHIP_TYPES, tp) + '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-fg-name">모임 이름 (필수)</label>' +
+        '<input class="form-input" id="f-fg-name" type="text" name="name" maxlength="30" placeholder="예) 1남선교회 · 2여선교회 · 사랑목장" value="' + esc(g ? g.name : '') + '"></div>' +
+      '<div class="form-grid-2">' +
+        '<div class="form-row is-half"><label class="form-label" for="f-fg-date">다음 모임 날짜 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-fg-date" type="date" name="meeting_date" value="' + esc(g ? (g.meeting_date || '') : '') + '"></div>' +
+        '<div class="form-row is-half"><label class="form-label" for="f-fg-note">정기 모임 안내 <span class="opt">(선택)</span></label>' +
+          '<input class="form-input" id="f-fg-note" type="text" name="meeting_note" maxlength="60" placeholder="예) 매월 둘째 주일 오후 1시" value="' + esc(g ? (g.meeting_note || '') : '') + '"></div>' +
+      '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-fg-memo">모임 메모 · 나눔 <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-fg-memo" name="memo" maxlength="400" rows="2" placeholder="예) 이번 달 봉사 당번 · 나눔 주제 · 기도 제목">' + esc(g ? (g.memo || '') : '') + '</textarea></div>' +
+      '<p class="form-help">모임 이름은 봉사부 당번표 담당 고르기에도 자동으로 보여요.</p>';
+  }
+
+  /* ===========================================================================
      6. 바텀 시트(입력 폼)
      =========================================================================== */
 
@@ -5399,6 +6889,22 @@
     if (type === 'pastor_visit') return (ui.sheetCtx && ui.sheetCtx.id) ? '🏠 심방 일지 고치기' : '🏠 새 심방 일지';
     if (type === 'pastor_illustration') return (ui.sheetCtx && ui.sheetCtx.id) ? '💡 예화·묵상 고치기' : '💡 새 예화·묵상';
     if (type === 'sermon_print') return '🖨️ 인쇄용 보기';
+    // ── v0.3.0 ──
+    if (type === 'choir_song') return (ui.sheetCtx && ui.sheetCtx.id) ? '🎶 찬양 선곡 고치기' : '🎶 찬양 선곡 추가';
+    if (type === 'school_dept') return (ui.sheetCtx && ui.sheetCtx.id) ? '🏫 부서 이름 바꾸기' : '🏫 부서 추가';
+    if (type === 'school_class') return (ui.sheetCtx && ui.sheetCtx.id) ? '🗒️ 반 이름 바꾸기' : '🗒️ 반 추가';
+    if (type === 'school_student') return (ui.sheetCtx && ui.sheetCtx.id) ? '🧑‍🎓 학생 고치기' : '🧑‍🎓 학생 추가';
+    if (type === 'school_notice') {
+      var snKindT = schoolNoticeKindOf(ui.sheetCtx || {});
+      if (ui.sheetCtx && ui.sheetCtx.id) return snKindT === 'prayer' ? '🙏 기도 제목 고치기' : '📢 부서 소식 고치기';
+      return snKindT === 'prayer' ? '🙏 부서 기도 제목 추가' : '📢 부서 소식 · 행사 추가';
+    }
+    if (type === 'school_prep') return '🎒 준비물 추가';
+    if (type === 'service_dept') return (ui.sheetCtx && ui.sheetCtx.id) ? '🤝 봉사 부서 이름 바꾸기' : '🤝 봉사 부서 추가';
+    if (type === 'service_rotation') return (ui.sheetCtx && ui.sheetCtx.id) ? '📆 당번 배정 고치기' : '📆 당번 배정';
+    if (type === 'service_check') return '✅ 준비물 · 인계 항목 추가';
+    if (type === 'worship_order') return (ui.sheetCtx && ui.sheetCtx.id) ? '📋 예배 순서 고치기' : '📋 예배 순서 추가';
+    if (type === 'fellowship_group') return (ui.sheetCtx && ui.sheetCtx.id) ? '🤝 모임 · 선교회 고치기' : '🤝 모임 · 선교회 추가';
     // ── v0.2.5 ──
     if (type === 'community_post') return (ui.sheetCtx && ui.sheetCtx.id) ? '💬 글 고치기' : '💬 글 쓰기';
     if (type === 'community') {
@@ -5434,6 +6940,21 @@
     if (type === 'pastor_sermon') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '설교 저장';
     if (type === 'pastor_visit') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '심방 저장';
     if (type === 'pastor_illustration') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '예화 저장';
+    // ── v0.3.0 ──
+    if (type === 'choir_song') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '찬양 저장';
+    if (type === 'school_dept') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '부서 추가';
+    if (type === 'school_class') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '반 추가';
+    if (type === 'school_student') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '학생 추가';
+    if (type === 'school_notice') {
+      if (ui.sheetCtx && ui.sheetCtx.id) return '고치기 저장';
+      return schoolNoticeKindOf(ui.sheetCtx || {}) === 'prayer' ? '기도 제목 저장' : '소식 저장';
+    }
+    if (type === 'school_prep') return '준비물 추가';
+    if (type === 'service_dept') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '부서 추가';
+    if (type === 'service_rotation') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '당번 배정 저장';
+    if (type === 'service_check') return '항목 추가';
+    if (type === 'worship_order') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '예배 순서 저장';
+    if (type === 'fellowship_group') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '모임 추가';
     // ── v0.2.5 ──
     if (type === 'community_post') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '올리기';
     if (type === 'community') {
@@ -5454,6 +6975,16 @@
         ref3Set('f-sm', {
           book: smRec.book, chapter: smRec.chapter || 1, verse: smRec.verse || 0,
           bookEnd: smRec.book_end || smRec.book, chapterEnd: smRec.chapter_end || smRec.chapter || 1, verseEnd: smRec.verse_end || 0
+        });
+      }
+    }
+    // v0.3.0: 예배 순서표 고치기 — 저장해 둔 설교 본문(책·장·절)을 선택기에 채웁니다
+    if (type === 'worship_order' && ctx && ctx.id) {
+      var woRec = findWorshipOrder(ctx.id);
+      if (woRec && woRec.book && BIBLE_CHAPTER_COUNTS[woRec.book]) {
+        ref3Set('f-wo', {
+          book: woRec.book, chapter: woRec.chapter || 1, verse: woRec.verse || 0,
+          bookEnd: woRec.book_end || woRec.book, chapterEnd: woRec.chapter_end || woRec.chapter || 1, verseEnd: woRec.verse_end || 0
         });
       }
     }
@@ -5547,7 +7078,7 @@
   // 시작 책·장·절 · 끝 책·장·절을 서로 맞춰 다시 채우고, 아래 미리보기 문구를 고칩니다. (v0.2.3)
   // changed = 방금 바뀐 칸: book · chapter · verse · book-end · chapter-end · verse-end
 
-  var ref3Touched = { f: false, 'f-tr': false, 'f-ls': false, 'f-sm': false };
+  var ref3Touched = { f: false, 'f-tr': false, 'f-ls': false, 'f-sm': false, 'f-wo': false };
 
   function ref3Html(p) {
     var defBook = BIBLE_BOOKS.old[0];
@@ -5573,7 +7104,7 @@
       '</div>';
   }
 
-  function ref3PreviewId(p) { return p === 'f-tr' ? 'tr-ref-preview' : (p === 'f-ls' ? 'listen-range-preview' : (p === 'f-sm' ? 'sermon-ref-preview' : 'bible-range-preview')); }
+  function ref3PreviewId(p) { return p === 'f-tr' ? 'tr-ref-preview' : (p === 'f-ls' ? 'listen-range-preview' : (p === 'f-sm' ? 'sermon-ref-preview' : (p === 'f-wo' ? 'wo-ref-preview' : 'bible-range-preview'))); }
 
   // 폼에 지금 적힌 책·장·절을 읽어 다듬습니다.
   function ref3Read(p) {
@@ -5587,6 +7118,7 @@
   // 미리보기 글: 성경 읽기 ‘📖 베드로후서 1:1 ~ 요한일서 2:10 (5장)’ · 필사 ‘✍️ 시편 119:1–16’ · 성경 듣기 ‘🎧 시편 23장’
   function ref3PreviewText(p, r) {
     if (p === 'f-tr') return '✍️ ' + verseSpanText(r);
+    if (p === 'f-wo') return '📖 ' + verseSpanText(r);
     if (p === 'f-ls') {
       if (!r.verse) return '🎧 ' + bibleRangeText(r.book, r.chapter, r.chapterEnd, r.bookEnd);
       var lTotal = bibleRangeChapters(r.book, r.chapter, r.bookEnd, r.chapterEnd);
@@ -5609,6 +7141,7 @@
     var bookEndSel = g('book-end'), chapEndSel = g('chapter-end'), verseEndIn = g('verse-end');
     if (!bookSel || !chapSel || !bookEndSel || !chapEndSel) return;
     if (p === 'f-sm') smRefUsed = true;   // v0.2.9: 설교 본문 구절을 직접 고르면 본문 있음으로 저장
+    if (p === 'f-wo') woRefUsed = true;   // v0.3.0: 예배 순서표 설교 본문을 직접 고르면 본문 있음으로 저장
 
     if (changed === 'book-end' || changed === 'chapter-end' || changed === 'verse-end') ref3Touched[p] = true;
 
@@ -5658,13 +7191,14 @@
   // change · input 이벤트가 3칸 선택기의 어느 칸인지 알아냅니다. → [prefix, 칸이름] 또는 null
   function ref3EventMatch(t, evType) {
     if (!t || !t.id || !ui.sheet) return null;
-    if (ui.sheet !== 'bible' && ui.sheet !== 'transcription' && ui.sheet !== 'listen' && ui.sheet !== 'pastor_sermon') return null;
-    var m = /^(f(?:-tr|-ls|-sm)?)-(book|chapter|verse|book-end|chapter-end|verse-end)$/.exec(t.id);
+    if (ui.sheet !== 'bible' && ui.sheet !== 'transcription' && ui.sheet !== 'listen' && ui.sheet !== 'pastor_sermon' && ui.sheet !== 'worship_order') return null;
+    var m = /^(f(?:-tr|-ls|-sm|-wo)?)-(book|chapter|verse|book-end|chapter-end|verse-end)$/.exec(t.id);
     if (!m) return null;
     if (m[1] === 'f' && ui.sheet !== 'bible') return null;
     if (m[1] === 'f-tr' && ui.sheet !== 'transcription') return null;
     if (m[1] === 'f-ls' && ui.sheet !== 'listen') return null;
     if (m[1] === 'f-sm' && ui.sheet !== 'pastor_sermon') return null;
+    if (m[1] === 'f-wo' && ui.sheet !== 'worship_order') return null;
     if (evType === 'input' && m[2] !== 'verse' && m[2] !== 'verse-end') return null;
     return [m[1], m[2]];
   }
@@ -5918,6 +7452,18 @@
     if (type === 'pastor_sermon') return pastorSermonFields(ctx || {});
     if (type === 'pastor_visit') return pastorVisitFields(ctx || {});
     if (type === 'pastor_illustration') return pastorIllustrationFields(ctx || {});
+    // ── v0.3.0 ──
+    if (type === 'choir_song') return choirSongFields(ctx || {});
+    if (type === 'school_dept') return schoolDeptFields(ctx || {});
+    if (type === 'school_class') return schoolClassFields(ctx || {});
+    if (type === 'school_student') return schoolStudentFields(ctx || {});
+    if (type === 'school_notice') return schoolNoticeFields(ctx || {});
+    if (type === 'school_prep') return schoolPrepFields(ctx || {});
+    if (type === 'service_dept') return serviceDeptFields(ctx || {});
+    if (type === 'service_rotation') return serviceRotationFields(ctx || {});
+    if (type === 'service_check') return serviceCheckFields(ctx || {});
+    if (type === 'worship_order') return worshipOrderFields(ctx || {});
+    if (type === 'fellowship_group') return fellowshipGroupFields(ctx || {});
     // ── v0.2.5 시트 ──
     if (type === 'community_post') return communityPostFields(ctx || {});
 
@@ -6124,6 +7670,29 @@
           '<label class="form-check pastor-mode-check"><input type="checkbox" name="pastor_mode" id="f-se-pastor" value="1"' + (Prefs.data.pastor_mode ? ' checked' : '') + '><span>목회자 모드 켜기 — 📖 설교 준비·보관함 · 📊 본문별 설교 통계 · 🏠 심방 일지 · 💡 예화·묵상 창고</span></label>' +
           '<p class="form-help" id="pastor-mode-help">목사님·전도사님 전용 도구함(설교 준비·본문 통계·심방 일지·예화 창고)을 보여 줘요. 모든 기록은 🔒 나만 보기(이 기기 전용)로 안전하게 저장돼요.</p>' +
           '<p class="form-help">끔 상태(기본)에서는 일반 성도님 화면 그대로예요 — 홈과 PC 사이드바에 도구함이 보이지 않아요.</p>' +
+        '</div>' +
+        '<div class="form-row role-mode-row" id="settings-choir-row">' +
+          '<span class="form-label">🎶 성가대 · 찬양단 도구함 · 성가대·찬양단 모드</span>' +
+          '<label class="form-check pastor-mode-check"><input type="checkbox" name="choir_mode" id="f-se-choir" value="1"' + (Prefs.data.choir_mode ? ' checked' : '') + '><span>성가대·찬양단 모드 켜기 — 🎵 이번 주 찬양 &amp; 파트 연습 · 📅 연간·절기별 선곡 기록</span></label>' +
+          '<p class="form-help" id="choir-mode-help">성가대·찬양단 지휘자와 단원을 위한 도구함이에요. 파트별 연습 링크는 유튜브 공식 영상 주소만 받아요. 기본은 꺼짐이에요.</p>' +
+        '</div>' +
+        '<div class="form-row role-mode-row" id="settings-school-row">' +
+          '<span class="form-label">🏫 교회학교 교사 도구함 · 교회학교 교사 모드</span>' +
+          '<label class="form-check pastor-mode-check"><input type="checkbox" name="school_mode" id="f-se-school" value="1"' + (Prefs.data.school_mode ? ' checked' : '') + '><span>교회학교 교사 모드 켜기 — 🗒️ 반·학생 출석부 · 📢 부서 소식·준비물·기도</span></label>' +
+          '<p class="form-help" id="school-mode-help">부서·반·학생 출석과 준비물 체크를 한곳에 모아요. 🔒 학생·반 기록은 이 기기 안에만 저장되고 외부 서버로 전송되지 않아요. 기본은 꺼짐이에요.</p>' +
+        '</div>' +
+        '<div class="form-row role-mode-row" id="settings-service-row">' +
+          '<span class="form-label">🤝 봉사부 도구함 · 봉사부 모드</span>' +
+          '<label class="form-check pastor-mode-check"><input type="checkbox" name="service_mode" id="f-se-service" value="1"' + (Prefs.data.service_mode ? ' checked' : '') + '><span>봉사부 모드 켜기 — 📆 주간 당번표 · ✅ 준비물·인계 체크</span></label>' +
+          '<p class="form-help" id="service-mode-help">식사·주방·청소·주차·안내 같은 봉사 부서와 목장·남선교회·여선교회 로테이션 당번표를 관리해요. 기본은 꺼짐이에요.</p>' +
+        '</div>' +
+        '<div class="form-row sns-settings-row" id="settings-sns-row">' +
+          '<span class="form-label">🔗 우리 교회 SNS 바로가기 <span class="opt">(선택 · 비워 두면 숨김)</span></span>' +
+          SNS_ITEMS.map(function (it) {
+            var snsCur = churchSns();
+            return '<input class="form-input sns-url-input" id="f-se-sns-' + it.key + '" type="url" inputmode="url" name="sns_' + it.key + '" maxlength="300" placeholder="' + esc(it.ph) + '" aria-label="우리 교회 ' + esc(it.label) + ' 주소" value="' + esc(snsCur[it.key] || '') + '">';
+          }).join('') +
+          '<p class="form-help">주소를 넣은 SNS만 홈 맨 아래 아이콘 바로가기 바와 PC 사이드바 아래에 보여요. 비워 두면 아무것도 보이지 않아요. (유튜브 · 카카오톡 채널/오픈채팅 · 네이버 밴드 · 페이스북)</p>' +
         '</div>' +
         '<div class="share-block" id="settings-share"><h3 class="share-head">📤 ' + esc(APP_CONFIG.appName) + ' 초대하기</h3>' +
           '<p class="form-help">카톡·문자·밴드·페북으로 이 앱을 바로 나눠 드려요. 링크만 누르면 설치 없이 열립니다.</p>' +
@@ -6420,10 +7989,25 @@
       if (yt && !isHttpUrl(yt)) throw new Error('유튜브 주소는 https:// 또는 http:// 로 시작해야 해요.');
       if (web && !isHttpUrl(web)) throw new Error('홈페이지 주소는 https:// 또는 http:// 로 시작해야 해요.');
       if (!cName && !communityName() && (yt || web)) throw new Error('링크를 저장하려면 ‘우리 교회 · 공동체 이름’도 함께 적어 주세요.');
+      // v0.3.0: 우리 교회 SNS 바로가기 주소 (비워 둔 것은 숨김 · http/https 주소만)
+      var snsNext = {};
+      for (var sni = 0; sni < SNS_ITEMS.length; sni++) {
+        var snIt = SNS_ITEMS[sni];
+        var snVal = String(val('sns_' + snIt.key) || '').trim();
+        if (snVal && !isHttpUrl(snVal)) throw new Error(snIt.label + ' 주소는 https:// 또는 http:// 로 시작해야 해요.');
+        snsNext[snIt.key] = snVal;
+      }
       Prefs.data.prayer_goal_min = gMin;
       Prefs.data.large_text = (fd.get('large_text') === '1');
       var pmWas = pastorModeOn();
+      var cmWas = choirModeOn();
+      var smWas = schoolModeOn();
+      var svWas = serviceModeOn();
       Prefs.data.pastor_mode = (fd.get('pastor_mode') === '1');
+      Prefs.data.choir_mode = (fd.get('choir_mode') === '1');
+      Prefs.data.school_mode = (fd.get('school_mode') === '1');
+      Prefs.data.service_mode = (fd.get('service_mode') === '1');
+      Prefs.data.church_sns = snsNext;
       Prefs.save();
       await dbSaveProfile({ display_name: dname });
       if (cName) {
@@ -6436,8 +8020,17 @@
       if (!timer.running && timer.accumulatedMs === 0) timer.targetSec = gMin * 60;
       timerSave();
       closeSheet(); render();
-      if (!pmWas && pastorModeOn()) toast('📚 목사님 전용 도구함(목회자 모드)을 켰어요. 홈 아래에 도구함이 보여요.');
-      else if (pmWas && !pastorModeOn()) toast('목사님 전용 도구함(목회자 모드)을 껐어요. 일반 성도님 화면으로 돌아왔어요.');
+      var turnedOn = [], turnedOff = [];
+      if (!pmWas && pastorModeOn()) turnedOn.push('📚 목사님 전용 도구함');
+      if (pmWas && !pastorModeOn()) turnedOff.push('📚 목사님 전용 도구함');
+      if (!cmWas && choirModeOn()) turnedOn.push('🎶 성가대·찬양단 도구함');
+      if (cmWas && !choirModeOn()) turnedOff.push('🎶 성가대·찬양단 도구함');
+      if (!smWas && schoolModeOn()) turnedOn.push('🏫 교회학교 교사 도구함');
+      if (smWas && !schoolModeOn()) turnedOff.push('🏫 교회학교 교사 도구함');
+      if (!svWas && serviceModeOn()) turnedOn.push('🤝 봉사부 도구함');
+      if (svWas && !serviceModeOn()) turnedOff.push('🤝 봉사부 도구함');
+      if (turnedOn.length) toast('✅ ' + turnedOn.join(' · ') + ' 켰어요. 홈 아래에 도구함 카드가 보여요.');
+      else if (turnedOff.length) toast(turnedOff.join(' · ') + ' 껐어요. 일반 성도님 화면으로 돌아왔어요.');
       else toast('설정을 저장했어요.');
       return;
     }
@@ -6887,6 +8480,305 @@
       return;
     }
 
+    // ── v0.3.0: 🎶 성가대 · 찬양단 도구함 ──
+    if (type === 'choir_song') {
+      var csDate = val('worship_date');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(csDate)) throw new Error('예배 날짜를 골라 주세요.');
+      var csTitle = val('title');
+      if (!csTitle) throw new Error('찬양 제목을 적어 주세요. 예) 주 은혜임을');
+      if (csTitle.length > 80) throw new Error('찬양 제목은 80자 이내로 적어 주세요.');
+      var csService = val('service_type');
+      if (CHOIR_SERVICES.indexOf(csService) < 0) csService = CHOIR_SERVICES[0];
+      var csSeason = val('season');
+      if (CHOIR_SEASONS.indexOf(csSeason) < 0) csSeason = CHOIR_SEASONS[0];
+      var csLinks = {};
+      for (var csi = 0; csi < CHOIR_PARTS.length; csi++) {
+        var csp = CHOIR_PARTS[csi];
+        var csClean = cleanYoutubeLink(val('link_' + csp.key));
+        if (csClean === null) throw new Error(csp.label + ' 연습 링크는 https://youtu.be/... 또는 https://youtube.com/... 유튜브 주소로 넣어 주세요.');
+        csLinks['link_' + csp.key] = csClean;
+      }
+      var csNow = new Date().toISOString();
+      var csCtx = ui.sheetCtx || {};
+      var csPayload = Object.assign({
+        worship_date: csDate, service_type: csService, season: csSeason, title: csTitle,
+        conductor_note: val('conductor_note').slice(0, 300), rehearsal_note: val('rehearsal_note').slice(0, 120), updated_at: csNow
+      }, csLinks);
+      if (csCtx.id) {
+        var csEx = findChoirSong(csCtx.id);
+        if (!csEx || csEx.user_id !== myId()) throw new Error('내가 적은 찬양 선곡만 고칠 수 있어요.');
+        await dbUpdate('choir_songs', csEx.id, csPayload);
+        ui.choirYear = csDate.slice(0, 4);
+        closeSheet(); render();
+        toast('🎶 찬양 선곡을 고쳤어요.');
+        return;
+      }
+      csPayload.id = uid('chs'); csPayload.user_id = myId(); csPayload.is_sample = false; csPayload.created_at = csNow;
+      await dbAdd('choir_songs', csPayload);
+      ui.tab = 'today'; ui.todaySub = 'choir';
+      ui.choirYear = csDate.slice(0, 4);
+      var csRange = thisWeekRange();
+      ui.choirTab = (csDate >= csRange.start && csDate <= csRange.end) ? 'week' : 'archive';
+      if (ui.choirTab === 'archive') ui.choirSeason = 'all';
+      closeSheet(); render();
+      toast('🎶 ‘' + csTitle + '’ 찬양을 저장했어요.');
+      return;
+    }
+
+    // ── v0.3.0: 🏫 교회학교 교사 도구함 ──
+    if (type === 'school_dept') {
+      var sdName = val('name');
+      if (!sdName) throw new Error('부서 이름을 적어 주세요. 예) 청년1부(25세↓)');
+      if (sdName.length > 30) throw new Error('부서 이름은 30자 이내로 적어 주세요.');
+      var sdAge = val('age_label').slice(0, 30);
+      var sdNow = new Date().toISOString();
+      var sdCtx = ui.sheetCtx || {};
+      if (sdCtx.id) {
+        var sdEx = findSchoolDept(sdCtx.id);
+        if (!sdEx || sdEx.user_id !== myId()) throw new Error('내가 만든 부서만 바꿀 수 있어요.');
+        await dbUpdate('school_departments', sdEx.id, { name: sdName, age_label: sdAge, updated_at: sdNow });
+        ui.schoolDept = sdEx.id;
+        closeSheet(); render();
+        toast('🏫 부서 이름을 바꿨어요: ‘' + sdName + '’');
+        return;
+      }
+      if (mySchoolDepts().some(function (d) { return d.name === sdName; })) throw new Error('같은 이름의 부서가 이미 있어요.');
+      var sdSaved = await dbAdd('school_departments', { id: uid('sdp'), user_id: myId(), name: sdName, age_label: sdAge, created_at: sdNow, updated_at: sdNow });
+      for (var sdi = 0; sdi < SCHOOL_PREP_DEFAULTS.length; sdi++) {
+        await dbAdd('school_prep', { id: uid('spr'), user_id: myId(), department_id: sdSaved.id, label: SCHOOL_PREP_DEFAULTS[sdi], is_done: false, created_at: sdNow, updated_at: sdNow });
+      }
+      ui.tab = 'today'; ui.todaySub = 'school'; ui.schoolTab = 'attend'; ui.schoolDept = sdSaved.id; ui.schoolClass = 'all';
+      closeSheet(); render();
+      toast('🏫 ‘' + sdName + '’ 부서를 추가했어요.');
+      return;
+    }
+
+    if (type === 'school_class') {
+      var sclName = val('name');
+      if (!sclName) throw new Error('반 이름을 적어 주세요. 예) 초등 1반');
+      if (sclName.length > 20) throw new Error('반 이름은 20자 이내로 적어 주세요.');
+      var sclDept = selectedSchoolDept();
+      if (!sclDept) throw new Error('먼저 부서를 만들어 주세요.');
+      var sclNow = new Date().toISOString();
+      var sclCtx = ui.sheetCtx || {};
+      if (sclCtx.id) {
+        var sclEx = findSchoolClass(sclCtx.id);
+        if (!sclEx || sclEx.user_id !== myId()) throw new Error('내가 만든 반만 바꿀 수 있어요.');
+        await dbUpdate('school_classes', sclEx.id, { name: sclName, updated_at: sclNow });
+        ui.schoolClass = sclEx.id;
+        closeSheet(); render();
+        toast('🗒️ 반 이름을 바꿨어요: ‘' + sclName + '’');
+        return;
+      }
+      if (deptClasses(sclDept.id).some(function (c) { return c.name === sclName; })) throw new Error('같은 이름의 반이 이미 있어요.');
+      var sclSaved = await dbAdd('school_classes', { id: uid('scl'), user_id: myId(), department_id: sclDept.id, name: sclName, created_at: sclNow, updated_at: sclNow });
+      ui.schoolClass = sclSaved.id;
+      closeSheet(); render();
+      toast('🗒️ ‘' + sclName + '’ 반을 추가했어요.');
+      return;
+    }
+
+    if (type === 'school_student') {
+      var ssName = val('name');
+      if (!ssName) throw new Error('학생 이름을 적어 주세요.');
+      if (ssName.length > 20) throw new Error('학생 이름은 20자 이내로 적어 주세요.');
+      var ssDept = selectedSchoolDept();
+      if (!ssDept) throw new Error('먼저 부서를 만들어 주세요.');
+      var ssClass = val('class_id');
+      if (ssClass) { var ssCls = findSchoolClass(ssClass); if (!ssCls || ssCls.department_id !== ssDept.id || ssCls.user_id !== myId()) ssClass = ''; }
+      var ssNow = new Date().toISOString();
+      var ssCtx = ui.sheetCtx || {};
+      if (ssCtx.id) {
+        var ssEx = findSchoolStudent(ssCtx.id);
+        if (!ssEx || ssEx.user_id !== myId()) throw new Error('내가 적은 학생만 고칠 수 있어요.');
+        await dbUpdate('school_students', ssEx.id, { name: ssName, class_id: ssClass, updated_at: ssNow });
+        closeSheet(); render();
+        toast('🧑‍🎓 학생 정보를 고쳤어요.');
+        return;
+      }
+      await dbAdd('school_students', { id: uid('sst'), user_id: myId(), department_id: ssDept.id, class_id: ssClass, name: ssName, created_at: ssNow, updated_at: ssNow });
+      closeSheet(); render();
+      toast('🧑‍🎓 ‘' + ssName + '’ 학생을 추가했어요. 🔒 이 기기에만 저장돼요.');
+      return;
+    }
+
+    if (type === 'school_notice') {
+      var snKind = val('kind') === 'prayer' ? 'prayer' : 'notice';
+      var snTitle = val('title').slice(0, 60);
+      var snBody = val('body').slice(0, 400);
+      if (!snTitle && !snBody) throw new Error(snKind === 'prayer' ? '기도 제목을 적어 주세요.' : '소식 제목이나 내용을 적어 주세요.');
+      if (snKind === 'prayer' && !snBody) throw new Error('기도 제목 내용을 적어 주세요.');
+      var snDept = selectedSchoolDept();
+      if (!snDept) throw new Error('먼저 부서를 만들어 주세요.');
+      var snDate = val('event_date');
+      if (snDate && !/^\d{4}-\d{2}-\d{2}$/.test(snDate)) snDate = '';
+      if (snKind === 'prayer') snDate = '';
+      var snNow = new Date().toISOString();
+      var snCtx = ui.sheetCtx || {};
+      if (snCtx.id) {
+        var snEx = findSchoolNotice(snCtx.id);
+        if (!snEx || snEx.user_id !== myId()) throw new Error('내가 적은 기록만 고칠 수 있어요.');
+        await dbUpdate('school_notices', snEx.id, { title: snTitle, body: snBody, event_date: snDate, updated_at: snNow });
+        closeSheet(); render();
+        toast('📢 부서 기록을 고쳤어요.');
+        return;
+      }
+      await dbAdd('school_notices', { id: uid('snt'), user_id: myId(), department_id: snDept.id, kind: snKind, title: snTitle, body: snBody, event_date: snDate, created_at: snNow, updated_at: snNow });
+      ui.todaySub = 'school'; ui.schoolTab = 'notices';
+      closeSheet(); render();
+      toast(snKind === 'prayer' ? '🙏 부서 기도 제목을 저장했어요.' : '📢 부서 소식을 저장했어요.');
+      return;
+    }
+
+    if (type === 'school_prep') {
+      var spLabel = val('label');
+      if (!spLabel) throw new Error('준비물 · 확인 항목을 적어 주세요.');
+      if (spLabel.length > 30) throw new Error('항목은 30자 이내로 적어 주세요.');
+      var spDept = selectedSchoolDept();
+      if (!spDept) throw new Error('먼저 부서를 만들어 주세요.');
+      if (deptPrepRows(spDept.id).some(function (x) { return x.label === spLabel; })) throw new Error('같은 준비물 항목이 이미 있어요.');
+      var spNow = new Date().toISOString();
+      await dbAdd('school_prep', { id: uid('spr'), user_id: myId(), department_id: spDept.id, label: spLabel, is_done: false, created_at: spNow, updated_at: spNow });
+      ui.todaySub = 'school'; ui.schoolTab = 'notices';
+      closeSheet(); render();
+      toast('🎒 ‘' + spLabel + '’ 준비물 항목을 추가했어요.');
+      return;
+    }
+
+    // ── v0.3.0: 🤝 봉사부 도구함 ──
+    if (type === 'service_dept') {
+      var svName = val('name');
+      if (!svName) throw new Error('봉사 부서 이름을 적어 주세요. 예) 식사·주방');
+      if (svName.length > 30) throw new Error('봉사 부서 이름은 30자 이내로 적어 주세요.');
+      var svNow = new Date().toISOString();
+      var svCtx = ui.sheetCtx || {};
+      if (svCtx.id) {
+        var svEx = findServiceDept(svCtx.id);
+        if (!svEx || svEx.user_id !== myId()) throw new Error('내가 만든 봉사 부서만 바꿀 수 있어요.');
+        await dbUpdate('service_departments', svEx.id, { name: svName, updated_at: svNow });
+        ui.serviceDept = svEx.id;
+        closeSheet(); render();
+        toast('🤝 봉사 부서 이름을 바꿨어요: ‘' + svName + '’');
+        return;
+      }
+      if (myServiceDepts().some(function (d) { return d.name === svName; })) throw new Error('같은 이름의 봉사 부서가 이미 있어요.');
+      var svSaved = await dbAdd('service_departments', { id: uid('svd'), user_id: myId(), name: svName, created_at: svNow, updated_at: svNow });
+      ui.tab = 'today'; ui.todaySub = 'service'; ui.serviceTab = 'roster'; ui.serviceDept = svSaved.id;
+      closeSheet(); render();
+      toast('🤝 ‘' + svName + '’ 봉사 부서를 추가했어요.');
+      return;
+    }
+
+    if (type === 'service_rotation') {
+      var srDate = val('duty_date');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(srDate)) throw new Error('담당 날짜를 골라 주세요.');
+      var srDept = findServiceDept(val('department_id'));
+      if (!srDept || srDept.user_id !== myId()) throw new Error('봉사 부서를 골라 주세요.');
+      var srGroup = val('group_name');
+      if (srGroup === '__custom__') srGroup = val('custom_group');
+      srGroup = String(srGroup || '').trim().slice(0, 30);
+      if (!srGroup) throw new Error('담당 모임 · 팀을 골라 주시거나 ‘직접 입력’에 팀 이름을 적어 주세요.');
+      var srMemo = val('memo').slice(0, 200);
+      var srNow = new Date().toISOString();
+      var srCtx = ui.sheetCtx || {};
+      if (srCtx.id) {
+        var srEx = findServiceRotation(srCtx.id);
+        if (!srEx || srEx.user_id !== myId()) throw new Error('내가 적은 당번만 고칠 수 있어요.');
+        await dbUpdate('service_rotations', srEx.id, { department_id: srDept.id, duty_date: srDate, group_name: srGroup, memo: srMemo, updated_at: srNow });
+        ui.serviceDept = srDept.id; ui.serviceTab = 'roster';
+        closeSheet(); render();
+        toast('📆 당번 배정을 고쳤어요.');
+        return;
+      }
+      await dbAdd('service_rotations', { id: uid('srt'), user_id: myId(), department_id: srDept.id, duty_date: srDate, group_name: srGroup, memo: srMemo, created_at: srNow, updated_at: srNow });
+      ui.tab = 'today'; ui.todaySub = 'service'; ui.serviceTab = 'roster'; ui.serviceDept = srDept.id;
+      closeSheet(); render();
+      toast('📆 ' + fmtDateKo(srDate) + ' · ' + srDept.name + ' 당번을 ‘' + srGroup + '’으로 배정했어요.');
+      return;
+    }
+
+    if (type === 'service_check') {
+      var scLabel = val('label');
+      if (!scLabel) throw new Error('준비물 · 인계 항목을 적어 주세요.');
+      if (scLabel.length > 30) throw new Error('항목은 30자 이내로 적어 주세요.');
+      var scDept = selectedServiceDept();
+      if (!scDept) throw new Error('먼저 봉사 부서를 만들어 주세요.');
+      if (deptChecklist(scDept.id).some(function (x) { return x.label === scLabel; })) throw new Error('같은 항목이 이미 있어요.');
+      var scNow = new Date().toISOString();
+      await dbAdd('service_checklists', { id: uid('sch'), user_id: myId(), department_id: scDept.id, label: scLabel, is_done: false, created_at: scNow, updated_at: scNow });
+      ui.todaySub = 'service'; ui.serviceTab = 'checklist';
+      closeSheet(); render();
+      toast('✅ ‘' + scLabel + '’ 항목을 추가했어요.');
+      return;
+    }
+
+    // ── v0.3.0: 📋 예배 순서표 ──
+    if (type === 'worship_order') {
+      var woDate = val('service_date');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(woDate)) throw new Error('예배 날짜를 골라 주세요.');
+      var woName = val('service_name').slice(0, 40) || '주일 오전 예배';
+      var woCtx = ui.sheetCtx || {};
+      var woEx = woCtx.id ? findWorshipOrder(woCtx.id) : null;
+      if (woCtx.id && (!woEx || woEx.user_id !== myId())) throw new Error('내가 적은 예배 순서만 고칠 수 있어요.');
+      var woRef = ref3Read('f-wo');
+      var woHasRef = woRefUsed || !!(woEx && woEx.scripture);
+      var woScripture = '', woBook = '', woChap = 0, woVerse = 0, woBookEnd = '', woChapEnd = 0, woVerseEnd = 0;
+      if (woHasRef) {
+        woScripture = verseSpanText(woRef);
+        woBook = woRef.book; woChap = woRef.chapter; woVerse = woRef.verse || 0;
+        woBookEnd = woRef.bookEnd; woChapEnd = woRef.chapterEnd; woVerseEnd = woRef.verseEnd || 0;
+      }
+      var woNow = new Date().toISOString();
+      var woFields = {
+        service_date: woDate, service_name: woName, presider: val('presider').slice(0, 40), prayer: val('prayer').slice(0, 40),
+        preacher: val('preacher').slice(0, 40), book: woBook, chapter: woChap, verse: woVerse,
+        book_end: woBookEnd, chapter_end: woChapEnd, verse_end: woVerseEnd, scripture: woScripture,
+        choir: val('choir').slice(0, 80), pianist: val('pianist').slice(0, 80), media: val('media').slice(0, 80),
+        notes: val('notes').slice(0, 500), updated_at: woNow
+      };
+      if (woCtx.id) {
+        await dbUpdate('worship_orders', woEx.id, woFields);
+        closeSheet(); render();
+        toast('📋 예배 순서를 고쳤어요.');
+        return;
+      }
+      await dbAdd('worship_orders', Object.assign({ id: uid('wo'), user_id: myId(), is_sample: false, created_at: woNow }, woFields));
+      ui.tab = 'today'; ui.todaySub = 'order';
+      closeSheet(); render();
+      toast('📋 ' + fmtDateKo(woDate) + ' ' + woName + ' 순서를 저장했어요.');
+      return;
+    }
+
+    // ── v0.3.0: 🤝 모임 · 선교회 ──
+    if (type === 'fellowship_group') {
+      var fgName = val('name');
+      if (!fgName) throw new Error('모임 이름을 적어 주세요. 예) 1남선교회');
+      if (fgName.length > 30) throw new Error('모임 이름은 30자 이내로 적어 주세요.');
+      var fgType = val('group_type');
+      if (FELLOWSHIP_TYPES.indexOf(fgType) < 0) fgType = FELLOWSHIP_TYPES[0];
+      var fgDate = val('meeting_date');
+      if (fgDate && !/^\d{4}-\d{2}-\d{2}$/.test(fgDate)) fgDate = '';
+      var fgNote = val('meeting_note').slice(0, 60);
+      var fgMemo = val('memo').slice(0, 400);
+      var fgNow = new Date().toISOString();
+      var fgCtx = ui.sheetCtx || {};
+      if (fgCtx.id) {
+        var fgEx = findFellowship(fgCtx.id);
+        if (!fgEx || fgEx.user_id !== myId()) throw new Error('내가 만든 모임만 고칠 수 있어요.');
+        if (myFellowships().some(function (g) { return g.name === fgName && g.id !== fgEx.id; })) throw new Error('같은 이름의 모임이 이미 있어요.');
+        await dbUpdate('fellowship_groups', fgEx.id, { name: fgName, group_type: fgType, meeting_date: fgDate, meeting_note: fgNote, memo: fgMemo, updated_at: fgNow });
+        closeSheet(); render();
+        toast('🤝 모임 정보를 고쳤어요: ‘' + fgName + '’');
+        return;
+      }
+      if (myFellowships().some(function (g) { return g.name === fgName; })) throw new Error('같은 이름의 모임이 이미 있어요.');
+      await dbAdd('fellowship_groups', { id: uid('fg'), user_id: myId(), name: fgName, group_type: fgType, meeting_date: fgDate, meeting_note: fgNote, memo: fgMemo, created_at: fgNow, updated_at: fgNow });
+      ui.tab = 'mokjang'; ui.mokjangSub = 'fellowship';
+      closeSheet(); render();
+      toast('🤝 ‘' + fgName + '’ 모임을 추가했어요. 봉사부 당번표 담당 고르기에도 보여요.');
+      return;
+    }
+
     throw new Error('알 수 없는 입력이에요.');
   }
 
@@ -6997,6 +8889,9 @@
       worship_items: '이 예배', church_events: '이 일정', personal_todos: '이 할 일', personal_notes: '이 메모',
       personal_calendars: '이 일정표', personal_events: '이 일정',
       pastor_sermons: '이 설교', pastor_visitations: '이 심방 기록', pastor_illustrations: '이 예화·묵상',
+      choir_songs: '이 찬양 선곡', school_departments: '이 교회학교 부서', school_classes: '이 반', school_students: '이 학생',
+      school_notices: '이 부서 기록', school_prep: '이 준비물 항목', service_departments: '이 봉사 부서', service_rotations: '이 당번 배정',
+      service_checklists: '이 준비물 · 인계 항목', worship_orders: '이 예배 순서', fellowship_groups: '이 모임 · 선교회',
       community_posts: '이 나눔 글', community_comments: '이 댓글', community_likes: '이 공감', community_reports: '이 신고'
     };
     var calm = {
@@ -7009,6 +8904,14 @@
       pastor_sermons: '이 설교를 지울까요? 지운 설교는 되돌릴 수 없어요.',
       pastor_visitations: '이 심방 기록을 지울까요? 지운 기록은 되돌릴 수 없어요.',
       pastor_illustrations: '이 예화·묵상을 지울까요? 지운 내용은 되돌릴 수 없어요.',
+      choir_songs: '이 찬양 선곡을 지울까요? 지운 선곡은 되돌릴 수 없어요.',
+      school_departments: '이 부서와 안에 있는 반·학생·출석·소식·준비물을 모두 지울까요? 지운 기록은 되돌릴 수 없어요.',
+      school_classes: '이 반을 지울까요? 반의 학생들은 ‘반 미정’으로 남아요.',
+      school_students: '이 학생과 그 학생의 출석 기록을 지울까요? 지운 기록은 되돌릴 수 없어요.',
+      service_departments: '이 봉사 부서와 안에 있는 당번표·체크리스트를 모두 지울까요? 지운 기록은 되돌릴 수 없어요.',
+      service_rotations: '이 당번 배정을 지울까요?',
+      worship_orders: '이 예배 순서를 지울까요? 지운 순서는 되돌릴 수 없어요.',
+      fellowship_groups: '이 모임 · 선교회를 지울까요? 이미 만든 당번표의 담당 이름은 그대로 남아요.',
       community_posts: '이 글을 지울까요? 달린 댓글과 공감도 함께 지워져요.',
       community_comments: '이 댓글을 지울까요? 지운 댓글은 되돌릴 수 없어요.'
     };
@@ -7051,6 +8954,36 @@
       for (i = 0; i < cls.length; i++) await dbRemove('community_likes', cls[i].id);
       var crs = (S.community_reports || []).filter(function (r) { return r.post_id === id; });
       for (i = 0; i < crs.length; i++) await dbRemove('community_reports', crs[i].id);
+    }
+    // v0.3.0: 교회학교 · 봉사부 부서를 지우면 안에 있는 기록도 함께 정리
+    if (collection === 'school_departments') {
+      var scls = (S.school_classes || []).filter(function (c) { return c.department_id === id; });
+      for (i = 0; i < scls.length; i++) await dbRemove('school_classes', scls[i].id);
+      var ssts = (S.school_students || []).filter(function (st) { return st.department_id === id; });
+      for (i = 0; i < ssts.length; i++) await dbRemove('school_students', ssts[i].id);
+      var sats = (S.school_attendance || []).filter(function (a) { return a.department_id === id; });
+      for (i = 0; i < sats.length; i++) await dbRemove('school_attendance', sats[i].id);
+      var snts = (S.school_notices || []).filter(function (n) { return n.department_id === id; });
+      for (i = 0; i < snts.length; i++) await dbRemove('school_notices', snts[i].id);
+      var sprs = (S.school_prep || []).filter(function (p) { return p.department_id === id; });
+      for (i = 0; i < sprs.length; i++) await dbRemove('school_prep', sprs[i].id);
+      if (ui.schoolDept === id) { ui.schoolDept = ''; ui.schoolClass = 'all'; }
+    }
+    if (collection === 'school_classes') {
+      var sclSts = (S.school_students || []).filter(function (st) { return st.class_id === id; });
+      for (i = 0; i < sclSts.length; i++) await dbUpdate('school_students', sclSts[i].id, { class_id: '' });
+      if (ui.schoolClass === id) ui.schoolClass = 'all';
+    }
+    if (collection === 'school_students') {
+      var satSt = (S.school_attendance || []).filter(function (a) { return a.student_id === id; });
+      for (i = 0; i < satSt.length; i++) await dbRemove('school_attendance', satSt[i].id);
+    }
+    if (collection === 'service_departments') {
+      var srts = (S.service_rotations || []).filter(function (r) { return r.department_id === id; });
+      for (i = 0; i < srts.length; i++) await dbRemove('service_rotations', srts[i].id);
+      var svcs = (S.service_checklists || []).filter(function (c) { return c.department_id === id; });
+      for (i = 0; i < svcs.length; i++) await dbRemove('service_checklists', svcs[i].id);
+      if (ui.serviceDept === id) ui.serviceDept = '';
     }
     render();
     if (ui.sheet === 'worship_config') renderSheet();
@@ -7846,6 +9779,9 @@
     setBrand();
     // v0.2.9: 📚 목사님 전용 도구함 — 켰을 때만 PC 사이드바에 바로가기를 끼워 넣어요
     syncPastorSideLink();
+    // v0.3.0: 🎶 성가대·찬양단 · 🏫 교회학교 교사 · 🤝 봉사부 — 켠 모드만 사이드바에 끼워 넣고, SNS 바도 그려요
+    syncRoleSideLinks();
+    syncSideSns();
     var html;
     if (ui.tab === 'today') html = (ui.todaySub && ui.todaySub !== 'main') ? viewTodaySub() : viewToday();
     else if (ui.tab === 'word') html = viewWord();
@@ -7883,6 +9819,8 @@
       else if (pTab === 'visit') filterVisitList();
       else if (pTab === 'illus') filterIllusList();
     }
+    // v0.3.0: 성가대·찬양단 연간 선곡 검색어를 치는 동안 바로 걸러 보여 줌
+    if (ui.tab === 'today' && ui.todaySub === 'choir' && ui.choirTab === 'archive') filterChoirArchive();
     syncStickyTop();
   }
 
@@ -7921,7 +9859,8 @@
           welcome: el.getAttribute('data-welcome') || undefined,
           id: el.getAttribute('data-id') || undefined,
           from: el.getAttribute('data-from') || undefined,
-          calId: el.getAttribute('data-cal') || undefined
+          calId: el.getAttribute('data-cal') || undefined,
+          kind: el.getAttribute('data-kind') || undefined
         });
         return;
       }
@@ -8104,6 +10043,119 @@
       if (action === 'visit-follow') { run(function () { return toggleVisitFollow(el.getAttribute('data-id')); }); return; }
       if (action === 'illus-edit') { openSheet('pastor_illustration', { id: el.getAttribute('data-id') }); return; }
       if (action === 'pastor-tag') { ui.pastorTag = el.getAttribute('data-tag') || ''; render(); return; }
+      // ── v0.3.0: 🎶 성가대·찬양단 · 🏫 교회학교 교사 · 🤝 봉사부 · 📋 예배 순서표 · 🤝 모임·선교회 ──
+      if (action === 'choir-open') {
+        ui.tab = 'today'; ui.todaySub = 'choir';
+        ui.choirTab = el.getAttribute('data-ctab') === 'archive' ? 'archive' : 'week';
+        render(); window.scrollTo(0, 0);
+        return;
+      }
+      if (action === 'choir-tab') {
+        ui.choirTab = el.getAttribute('data-ctab') === 'archive' ? 'archive' : 'week';
+        render(); window.scrollTo(0, 0);
+        return;
+      }
+      if (action === 'choir-year') {
+        var chy = parseInt(ui.choirYear || today().slice(0, 4), 10) || new Date().getFullYear();
+        var chyNext = chy + (Number(el.getAttribute('data-delta')) || 0);
+        if (chyNext < 1900) chyNext = 1900;
+        if (chyNext > 2200) chyNext = 2200;
+        ui.choirYear = String(chyNext);
+        ui.choirTab = 'archive';
+        render();
+        return;
+      }
+      if (action === 'choir-season') {
+        ui.choirSeason = el.getAttribute('data-season') || 'all';
+        ui.choirTab = 'archive';
+        render();
+        return;
+      }
+      if (action === 'choir-edit') { openSheet('choir_song', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'school-open') {
+        ui.tab = 'today'; ui.todaySub = 'school';
+        ui.schoolTab = el.getAttribute('data-stab') === 'notices' ? 'notices' : 'attend';
+        render(); window.scrollTo(0, 0);
+        return;
+      }
+      if (action === 'school-tab') {
+        ui.schoolTab = el.getAttribute('data-stab') === 'notices' ? 'notices' : 'attend';
+        render(); window.scrollTo(0, 0);
+        return;
+      }
+      if (action === 'school-dept') {
+        ui.schoolDept = el.getAttribute('data-id') || '';
+        ui.schoolClass = 'all';
+        render();
+        return;
+      }
+      if (action === 'school-dept-quick') {
+        run(function () { return quickAddSchoolDept(el.getAttribute('data-name'), el.getAttribute('data-age')); });
+        return;
+      }
+      if (action === 'school-dept-edit') { openSheet('school_dept', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'school-dept-preset') {
+        var sdpName = document.getElementById('f-sd-name');
+        var sdpAge = document.getElementById('f-sd-age');
+        if (sdpName) sdpName.value = el.getAttribute('data-name') || '';
+        if (sdpAge) sdpAge.value = el.getAttribute('data-age') || '';
+        return;
+      }
+      if (action === 'school-class') {
+        ui.schoolClass = el.getAttribute('data-id') || 'all';
+        render();
+        return;
+      }
+      if (action === 'school-class-edit') { openSheet('school_class', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'school-student-edit') { openSheet('school_student', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'school-attend') {
+        run(function () { return toggleSchoolAttend(el.getAttribute('data-id'), el.getAttribute('data-status')); });
+        return;
+      }
+      if (action === 'school-prep') {
+        run(function () { return toggleSchoolPrep(el.getAttribute('data-id')); });
+        return;
+      }
+      if (action === 'school-notice-edit') { openSheet('school_notice', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'service-open') {
+        ui.tab = 'today'; ui.todaySub = 'service';
+        ui.serviceTab = el.getAttribute('data-stab') === 'checklist' ? 'checklist' : 'roster';
+        render(); window.scrollTo(0, 0);
+        return;
+      }
+      if (action === 'service-tab') {
+        ui.serviceTab = el.getAttribute('data-stab') === 'checklist' ? 'checklist' : 'roster';
+        render(); window.scrollTo(0, 0);
+        return;
+      }
+      if (action === 'service-dept') {
+        ui.serviceDept = el.getAttribute('data-id') || '';
+        render();
+        return;
+      }
+      if (action === 'service-dept-quick') {
+        run(function () { return quickAddServiceDept(el.getAttribute('data-name')); });
+        return;
+      }
+      if (action === 'service-dept-edit') { openSheet('service_dept', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'service-dept-preset') {
+        var svdName = document.getElementById('f-svd-name');
+        if (svdName) svdName.value = el.getAttribute('data-name') || '';
+        return;
+      }
+      if (action === 'service-rotation-edit') { openSheet('service_rotation', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'service-check') {
+        run(function () { return toggleServiceCheck(el.getAttribute('data-id')); });
+        return;
+      }
+      if (action === 'order-edit') { openSheet('worship_order', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'fellowship-edit') { openSheet('fellowship_group', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'share-text') {
+        e.preventDefault();
+        var shKind = el.getAttribute('data-share-kind') || '';
+        shareFormattedText(shareTextForKind(shKind), shareToastForKind(shKind), shareEmptyForKind(shKind));
+        return;
+      }
       if (action === 'todo-filter') { ui.todoFilter = el.getAttribute('data-f') || 'today'; render(); return; }
       if (action === 'todo-toggle') { run(function () { return toggleTodo(el.getAttribute('data-id')); }); return; }
       if (action === 'todo-edit') { openSheet('personal_todo', { id: el.getAttribute('data-id') }); return; }
@@ -8215,6 +10267,12 @@
         if (tnE && tnC && tnC.checked) tnE.classList.toggle('is-hidden', !!t.value);
         return;
       }
+      // v0.3.0: 📋 교회학교 출석 날짜를 바꾸면 바로 그 날짜의 출석부로 다시 그려요
+      if (t && t.id === 'school-date') {
+        var sdt = String(t.value || '');
+        if (/^\d{4}-\d{2}-\d{2}$/.test(sdt)) { ui.schoolDate = sdt; render(); }
+        return;
+      }
       // v0.2.9: 설교 준비·보관함 — 예배 종류로 거르기
       if (t && t.id === 'pastor-worship-filter') {
         ui.pastorWorship = t.value || 'all';
@@ -8270,6 +10328,12 @@
       if (e.target && e.target.id === 'pastor-illus-search') {
         ui.pastorIllusQuery = e.target.value || '';
         filterIllusList();
+        return;
+      }
+      // v0.3.0: 성가대·찬양단 연간 선곡 검색어를 치는 동안 바로 걸러 보여 줌
+      if (e.target && e.target.id === 'choir-search') {
+        ui.choirQuery = e.target.value || '';
+        filterChoirArchive();
         return;
       }
       var hit = ref3EventMatch(e.target, 'input');

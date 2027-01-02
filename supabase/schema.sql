@@ -1,5 +1,5 @@
 -- =============================================================================
---  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.8)
+--  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.3.0)
 --  (멀티 교회 · 멀티 공동체 템플릿: 교회/모임마다 communities 행 하나로 완전히 분리)
 -- -----------------------------------------------------------------------------
 --  사용법
@@ -23,6 +23,10 @@
 --      └─ v0.2.6: bible_listen_logs(🎧 성경 듣기 기록 — 철저히 본인만 · 기존 bible_logs 는 그대로)
 --      └─ v0.2.9: pastor_sermons(📖 설교 준비·보관함) · pastor_visitations(🏠 심방 일지) · pastor_illustrations(💡 예화·묵상 창고)
 --              셋 다 철저히 본인만(🔒 나만 보기 · owner-only RLS). 목회자 모드(⚙ 설정)는 기기 설정이라 표가 없습니다.
+--      └─ v0.3.0: choir_songs(🎶 성가대·찬양단 선곡) · worship_orders(📋 예배 순서표) · fellowship_groups(🤝 모임·선교회)
+--              service_departments · service_rotations · service_checklists(🤝 봉사부) — 공동체 성도가 함께 읽고, 만든 사람만 고치고 지움
+--              school_departments · school_classes · school_students · school_attendance · school_notices · school_prep(🏫 교회학교 교사)
+--              — 학생·반 기록은 철저히 본인만(🔒 나만 보기 · owner-only RLS)
 --
 --  ⚠ 보안의 핵심은 아래 RLS(Row Level Security) 정책입니다.
 --     · '나만 보기(private)' 기도 제목은 본인만 읽을 수 있습니다.
@@ -45,6 +49,10 @@
 --       기도 음성 녹음은 서버로 보내지 않으므로(전송 0%) 이 스키마에 오디오 표가 없습니다.
 --     · v0.2.9 목사님 전용 도구함(pastor_sermons·pastor_visitations·pastor_illustrations)은 철저히 본인만 읽고 씁니다.
 --       설교 원고·심방 일지·예화는 다른 성도·다른 목회자에게 보이지 않습니다(🔒 나만 보기 · owner-only RLS).
+--     · v0.3.0 교회학교 교사 도구함(school_*)은 학생 이름이 담기므로 철저히 본인만 읽고 씁니다(🔒 나만 보기 · owner-only RLS).
+--       성가대·찬양단(choir_songs) · 예배 순서표(worship_orders) · 봉사부(service_*) · 모임·선교회(fellowship_groups)는
+--       같은 공동체(community_id = my_community_id()) 성도가 함께 읽고, 만들고 고치고 지우기는 본인만 합니다.
+--       우리 교회 SNS 바로가기 주소는 기기 설정(⚙ 설정)에만 저장되므로 표가 없습니다.
 --     · 모든 글은 community_id 로 격리되어 다른 교회·공동체에서는 보이지 않습니다.
 --     · 초대코드 조회·공동체/목장 생성은 SECURITY DEFINER 함수로만 가능해서,
 --       초대코드 목록이 밖으로 새지 않습니다.
@@ -537,6 +545,169 @@ create table if not exists public.pastor_illustrations (
   updated_at timestamptz not null default now()
 );
 
+-- ── v0.3.0 ────────────────────────────────────────────────────────────────
+-- 🎶 성가대 · 찬양단 선곡 — 같은 공동체 성도가 함께 읽고, 만들고 고치고 지우기는 본인만
+--   · 파트 연습 링크 5개(소프라노·알토·테너·베이스·합창)는 유튜브 공식 영상 주소만 저장합니다(음원 파일 없음).
+create table if not exists public.choir_songs (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  community_id   uuid references public.communities(id) on delete set null,
+  worship_date   date not null,
+  service_type   text not null default '주일 1부' check (service_type in ('주일 1부','주일 2부','주일 오후','수요','금요','특별')),
+  season         text not null default '일반' check (season in ('일반','부활절','맥추감사','추수감사','성탄절','특별')),
+  title          text not null check (char_length(trim(title)) between 1 and 80),
+  conductor_note text not null default '' check (char_length(conductor_note) <= 300),
+  rehearsal_note text not null default '' check (char_length(rehearsal_note) <= 120),
+  link_soprano   text not null default '' check (char_length(link_soprano) <= 300),
+  link_alto      text not null default '' check (char_length(link_alto) <= 300),
+  link_tenor     text not null default '' check (char_length(link_tenor) <= 300),
+  link_bass      text not null default '' check (char_length(link_bass) <= 300),
+  link_choir     text not null default '' check (char_length(link_choir) <= 300),
+  is_sample      boolean not null default false,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+
+-- 📋 이번 주 예배 순서표 (주보) — 같은 공동체 성도가 함께 읽고, 만들고 고치고 지우기는 본인만
+--   · 개인 사연·연락처는 넣지 않습니다. 설교 본문은 표기(scripture)만 저장하고 본문은 대한성서공회 공식 페이지로 연결합니다.
+create table if not exists public.worship_orders (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  community_id uuid references public.communities(id) on delete set null,
+  service_date date not null,
+  service_name text not null default '주일 오전 예배' check (char_length(service_name) <= 40),
+  presider     text not null default '' check (char_length(presider) <= 40),
+  prayer       text not null default '' check (char_length(prayer) <= 40),
+  preacher     text not null default '' check (char_length(preacher) <= 40),
+  book         text not null default '',
+  chapter      integer not null default 0,
+  verse        integer not null default 0,
+  book_end     text not null default '',
+  chapter_end  integer not null default 0,
+  verse_end    integer not null default 0,
+  scripture    text not null default '' check (char_length(scripture) <= 60),
+  choir        text not null default '' check (char_length(choir) <= 80),
+  pianist      text not null default '' check (char_length(pianist) <= 80),
+  media        text not null default '' check (char_length(media) <= 80),
+  notes        text not null default '' check (char_length(notes) <= 500),
+  is_sample    boolean not null default false,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+-- 🤝 모임 · 선교회 (목장·구역·셀·남선교회·여선교회·남전도회·여전도회·기타) — 같은 공동체가 함께 읽음
+create table if not exists public.fellowship_groups (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  community_id uuid references public.communities(id) on delete set null,
+  name         text not null check (char_length(trim(name)) between 1 and 30),
+  group_type   text not null default '기타' check (group_type in ('목장','구역','셀','남선교회','여선교회','남전도회','여전도회','기타')),
+  meeting_date date,
+  meeting_note text not null default '' check (char_length(meeting_note) <= 60),
+  memo         text not null default '' check (char_length(memo) <= 400),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+-- 🤝 봉사부 (식사·주방·청소·주차·안내 등) — 같은 공동체가 함께 읽음
+create table if not exists public.service_departments (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  community_id uuid references public.communities(id) on delete set null,
+  name         text not null check (char_length(trim(name)) between 1 and 30),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+
+-- 📆 봉사 주간 당번표 — 날짜와 담당 모임(목장·남선교회·여선교회 등 또는 직접 입력한 팀) · 대타·교대 메모
+create table if not exists public.service_rotations (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  community_id  uuid references public.communities(id) on delete set null,
+  department_id uuid not null references public.service_departments(id) on delete cascade,
+  duty_date     date not null,
+  group_name    text not null check (char_length(trim(group_name)) between 1 and 30),
+  memo          text not null default '' check (char_length(memo) <= 200),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+-- ✅ 봉사부 준비물 · 인계 체크리스트 (부서별)
+create table if not exists public.service_checklists (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  community_id  uuid references public.communities(id) on delete set null,
+  department_id uuid not null references public.service_departments(id) on delete cascade,
+  label         text not null check (char_length(trim(label)) between 1 and 30),
+  is_done       boolean not null default false,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+-- 🏫 교회학교 교사 도구함 — 학생·반 기록은 철저히 본인만 (🔒 나만 보기 · owner-only RLS)
+create table if not exists public.school_departments (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  name       text not null check (char_length(trim(name)) between 1 and 30),
+  age_label  text not null default '' check (char_length(age_label) <= 30),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.school_classes (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  department_id uuid not null references public.school_departments(id) on delete cascade,
+  name          text not null check (char_length(trim(name)) between 1 and 20),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+create table if not exists public.school_students (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  department_id uuid not null references public.school_departments(id) on delete cascade,
+  class_id      uuid references public.school_classes(id) on delete set null,
+  name          text not null check (char_length(trim(name)) between 1 and 20),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+create table if not exists public.school_attendance (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  department_id uuid not null references public.school_departments(id) on delete cascade,
+  class_id      uuid references public.school_classes(id) on delete set null,
+  student_id    uuid not null references public.school_students(id) on delete cascade,
+  attend_date   date not null,
+  status        text not null default 'attend' check (status in ('attend','absent','new')),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  unique (student_id, attend_date)
+);
+
+create table if not exists public.school_notices (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  department_id uuid not null references public.school_departments(id) on delete cascade,
+  kind          text not null default 'notice' check (kind in ('notice','prayer')),
+  title         text not null default '' check (char_length(title) <= 60),
+  body          text not null default '' check (char_length(body) <= 400),
+  event_date    date,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+create table if not exists public.school_prep (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  department_id uuid not null references public.school_departments(id) on delete cascade,
+  label         text not null check (char_length(trim(label)) between 1 and 30),
+  is_done       boolean not null default false,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
 -- ── v0.2.5 ────────────────────────────────────────────────────────────────
 -- 💬 나눔 · 커뮤니티 방 — 글 한 편마다 공개 범위를 가집니다.
 --   · public  : 로그인한 성도 누구나 읽기 (‘전체 공개’)
@@ -645,6 +816,20 @@ create index if not exists idx_personal_events_user_date on public.personal_even
 create index if not exists idx_pastor_sermons_user_date      on public.pastor_sermons (user_id, sermon_date desc);
 create index if not exists idx_pastor_visitations_user_date  on public.pastor_visitations (user_id, visit_date desc);
 create index if not exists idx_pastor_illustrations_user     on public.pastor_illustrations (user_id, created_at desc);
+-- v0.3.0
+create index if not exists idx_choir_songs_date         on public.choir_songs (community_id, worship_date desc);
+create index if not exists idx_choir_songs_user         on public.choir_songs (user_id, worship_date desc);
+create index if not exists idx_worship_orders_date      on public.worship_orders (community_id, service_date desc);
+create index if not exists idx_fellowship_groups_user   on public.fellowship_groups (user_id, created_at);
+create index if not exists idx_service_departments_user on public.service_departments (user_id, created_at);
+create index if not exists idx_service_rotations_dept   on public.service_rotations (department_id, duty_date);
+create index if not exists idx_service_checklists_dept  on public.service_checklists (department_id, created_at);
+create index if not exists idx_school_departments_user  on public.school_departments (user_id, created_at);
+create index if not exists idx_school_classes_dept      on public.school_classes (department_id, created_at);
+create index if not exists idx_school_students_dept     on public.school_students (department_id, class_id);
+create index if not exists idx_school_attendance_date   on public.school_attendance (department_id, attend_date);
+create index if not exists idx_school_notices_dept      on public.school_notices (department_id, created_at desc);
+create index if not exists idx_school_prep_dept         on public.school_prep (department_id, created_at);
 
 -- -----------------------------------------------------------------------------
 -- 3. 도우미 함수 (SECURITY DEFINER = RLS 를 건너뛰고 '예/아니오'만 돌려줌)
@@ -1028,6 +1213,19 @@ alter table public.personal_events       enable row level security;
 alter table public.pastor_sermons        enable row level security;
 alter table public.pastor_visitations    enable row level security;
 alter table public.pastor_illustrations  enable row level security;
+-- v0.3.0
+alter table public.choir_songs            enable row level security;
+alter table public.worship_orders         enable row level security;
+alter table public.fellowship_groups      enable row level security;
+alter table public.service_departments    enable row level security;
+alter table public.service_rotations      enable row level security;
+alter table public.service_checklists     enable row level security;
+alter table public.school_departments     enable row level security;
+alter table public.school_classes         enable row level security;
+alter table public.school_students        enable row level security;
+alter table public.school_attendance      enable row level security;
+alter table public.school_notices         enable row level security;
+alter table public.school_prep            enable row level security;
 
 -- -----------------------------------------------------------------------------
 -- 6. RLS 정책
@@ -1473,6 +1671,110 @@ create policy pastor_illustrations_owner_all on public.pastor_illustrations
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+-- ---------- v0.3.0: choir_songs · worship_orders · fellowship_groups · service_* — 같은 공동체가 함께 읽고, 만들고 고치고 지우기는 본인만 ----------
+drop policy if exists choir_songs_owner_all on public.choir_songs;
+create policy choir_songs_owner_all on public.choir_songs
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists choir_songs_select_community on public.choir_songs;
+create policy choir_songs_select_community on public.choir_songs
+  for select to authenticated
+  using (community_id is not null and community_id = public.my_community_id());
+
+drop policy if exists worship_orders_owner_all on public.worship_orders;
+create policy worship_orders_owner_all on public.worship_orders
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists worship_orders_select_community on public.worship_orders;
+create policy worship_orders_select_community on public.worship_orders
+  for select to authenticated
+  using (community_id is not null and community_id = public.my_community_id());
+
+drop policy if exists fellowship_groups_owner_all on public.fellowship_groups;
+create policy fellowship_groups_owner_all on public.fellowship_groups
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists fellowship_groups_select_community on public.fellowship_groups;
+create policy fellowship_groups_select_community on public.fellowship_groups
+  for select to authenticated
+  using (community_id is not null and community_id = public.my_community_id());
+
+drop policy if exists service_departments_owner_all on public.service_departments;
+create policy service_departments_owner_all on public.service_departments
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists service_departments_select_community on public.service_departments;
+create policy service_departments_select_community on public.service_departments
+  for select to authenticated
+  using (community_id is not null and community_id = public.my_community_id());
+
+drop policy if exists service_rotations_owner_all on public.service_rotations;
+create policy service_rotations_owner_all on public.service_rotations
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists service_rotations_select_community on public.service_rotations;
+create policy service_rotations_select_community on public.service_rotations
+  for select to authenticated
+  using (community_id is not null and community_id = public.my_community_id());
+
+drop policy if exists service_checklists_owner_all on public.service_checklists;
+create policy service_checklists_owner_all on public.service_checklists
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists service_checklists_select_community on public.service_checklists;
+create policy service_checklists_select_community on public.service_checklists
+  for select to authenticated
+  using (community_id is not null and community_id = public.my_community_id());
+
+-- ---------- v0.3.0: school_* — 교회학교 교사 도구함 · 학생 이름이 담기므로 철저히 본인만 (🔒 나만 보기 · owner-only) ----------
+drop policy if exists school_departments_owner_all on public.school_departments;
+create policy school_departments_owner_all on public.school_departments
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists school_classes_owner_all on public.school_classes;
+create policy school_classes_owner_all on public.school_classes
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists school_students_owner_all on public.school_students;
+create policy school_students_owner_all on public.school_students
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists school_attendance_owner_all on public.school_attendance;
+create policy school_attendance_owner_all on public.school_attendance
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists school_notices_owner_all on public.school_notices;
+create policy school_notices_owner_all on public.school_notices
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists school_prep_owner_all on public.school_prep;
+create policy school_prep_owner_all on public.school_prep
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
 -- -----------------------------------------------------------------------------
 -- 6-d. v0.2.5 RLS 정책 — 💬 나눔 · 커뮤니티 방
 -- -----------------------------------------------------------------------------
@@ -1636,6 +1938,12 @@ grant execute on function public.can_see_community_post(uuid) to authenticated;
 --   select tablename, rowsecurity from pg_tables
 --   where schemaname = 'public' and tablename in
 --     ('pastor_sermons','pastor_visitations','pastor_illustrations')
+--   order by tablename;
+-- v0.3.0 표 확인 (RLS 켜짐 여부가 모두 true 여야 합니다):
+--   select tablename, rowsecurity from pg_tables
+--   where schemaname = 'public' and tablename in
+--     ('choir_songs','worship_orders','fellowship_groups','service_departments','service_rotations','service_checklists',
+--      'school_departments','school_classes','school_students','school_attendance','school_notices','school_prep')
 --   order by tablename;
 -- 2차 기도 응답 컬럼 확인:
 --   select column_name, data_type from information_schema.columns
