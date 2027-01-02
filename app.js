@@ -36,6 +36,11 @@
      · 📤 간편 공유 바 (shareCardHtml · shareItem) — 카톡·문자(Web Share) · 밴드 · 페북 · URL 복사
        설정 · 목장 초대 · 교회 일정 카드 · 공개/목장 기도 제목(🔒 나만 보기는 공유 버튼 없음)
      · 💻 PC용 왼쪽 세로 메뉴바 (>= 960px) — 220px 사이드바 + 780px 본문 · 하단 탭바 숨김 (휴대폰은 그대로)
+   v0.2.7에서 더한 것 (하단 탭은 그대로 5개 · 휴대폰 화면은 그대로)
+     · ⛪ 나의 예배 생활 — [이번 주] [이번 달] [올해] 보기 전환 · 이번 달 달력(날짜를 누르면 그날의 예배 ⭕)
+       · 올해 12달 한눈에 보기(달을 누르면 그 달로) · 예배별 이번 달/올해 합계 · 주간 표 머리줄 sticky
+     · ✅ 오늘 할 일 — 🔔 알림 켜기/끄기 · 알림 시각(정각/10분 전/30분 전) · 앱 안 알림 배너 + 브라우저 알림 + 작은 종소리
+       · 📅 캘린더에 담기(.ics · VALARM) · 기기 알림은 앱이 열려 있을 때 동작
    ============================================================================ */
 (function () {
   'use strict';
@@ -56,7 +61,7 @@
     // 작은 모임 부르는 이름의 기본값 (설정에서 목장 / 구역 / 셀 / 소그룹 중 선택)
     defaultGroupLabel: '목장',
 
-    version: '0.2.6',
+    version: '0.2.7',
     phaseLabel: 'Phase 2',
     // 공개 주소 (공유 바의 링크 복사·밴드·페북에 쓰는 기본 주소 — 인터넷 주소로 열었을 때는 지금 주소를 그대로 씁니다)
     publicUrl: 'https://handsoap365-cloud.github.io/faith-one-step/',
@@ -1190,6 +1195,10 @@
       if (typeof ptd.todo_time !== 'string') ptd.todo_time = '';
       if (typeof ptd.memo !== 'string') ptd.memo = '';
       ptd.is_done = !!ptd.is_done;
+      // v0.2.7: 🔔 할 일 알림 기본값
+      ptd.notify = !!ptd.notify;
+      ptd.notify_before = (Number(ptd.notify_before) === 10 || Number(ptd.notify_before) === 30) ? Number(ptd.notify_before) : 0;
+      if (typeof ptd.notified_key !== 'string') ptd.notified_key = '';
     }
     for (var nt = 0; nt < s.personal_notes.length; nt++) {
       var pnt = s.personal_notes[nt];
@@ -1572,7 +1581,12 @@
     communityScope: 'public', // public | mokjang | mine  (나눔 · 커뮤니티 필터)
     openThreads: {},          // 펼쳐 둔 댓글 창 (post id → true)
     // ── v0.2.6 ──
-    communityCat: 'all'       // all | '🎁 무료 나눔'  (나눔방 안의 무료 나눔 빠른 필터)
+    communityCat: 'all',      // all | '🎁 무료 나눔'  (나눔방 안의 무료 나눔 빠른 필터)
+    // ── v0.2.7 ──
+    wsView: 'week',           // week | month | year  (나의 예배 생활 보기)
+    wsMonth: '',              // 'YYYY-MM' (비어 있으면 이번 달)
+    wsYear: '',               // 'YYYY' (비어 있으면 올해)
+    wsSelDay: ''              // ‘이번 달’ 보기에서 고른 날짜 (YYYY-MM-DD)
   };
 
   function myId() { return S.profile.id; }
@@ -3146,11 +3160,110 @@
   //   · 머리줄: 월 · 화 · 수 · 목 · 금 · 토 · 일 (아래 작은 날짜 숫자)
   //   · 한 줄에 예배 하나 (짧은 이름) · 예배하는 날만 누를 수 있는 칸, 나머지는 —
   //   · 누르면 ⭕ · 다시 누르면 취소 · 오지 않은 날은 흐리게(disabled) · 못한 날은 빈칸(빨간 표시 없음)
-  function worshipLifeCard() {
+  // v0.2.7: ⛪ 나의 예배 생활 — [이번 주] [이번 달] [올해] 세 가지 보기
+  //   · 이번 주: 지금의 주간 매트릭스 (머리줄 월~일은 스크롤해도 위에 sticky)
+  //   · 이번 달: 달력 · 날짜를 누르면 그날의 예배를 바로 ⭕/취소 · 아래에 예배별 이번 달 합계
+  //   · 올해: 12달 한눈에 보기 · 달을 누르면 그 달의 ‘이번 달’ 보기로 이동 · 아래에 올해 합계
+
+  var WS_VIEWS = [
+    { key: 'week', label: '이번 주' },
+    { key: 'month', label: '이번 달' },
+    { key: 'year', label: '올해' }
+  ];
+  var WS_WD_MON = ['월', '화', '수', '목', '금', '토', '일'];
+  var WORSHIP_TINY = {
+    dawn: '새벽', wed_evening: '수요저녁', thu_praise: '목찬양', fri_mokjang: '금요목장',
+    fri_allnight: '철야', sun_am: '주일오전', sun_pm: '주일오후', sun_eve: '주일저녁'
+  };
+  var TODO_NOTIFY_LABELS = ['정각', '10분 전', '30분 전'];
+  var TODO_NOTIFY_MINS = [0, 10, 30];
+
+  function worshipTinyLabel(it) {
+    if (it.is_preset && WORSHIP_TINY[it.preset_key]) return WORSHIP_TINY[it.preset_key];
+    return String(it.name || '예배');
+  }
+
+  function wsViewKey() {
+    return (ui.wsView === 'month' || ui.wsView === 'year') ? ui.wsView : 'week';
+  }
+
+  function wsMonthStart() {
+    return (ui.wsMonth && /^\d{4}-\d{2}$/.test(ui.wsMonth)) ? ui.wsMonth : monthKey(today());
+  }
+
+  function wsYearStart() {
+    return (ui.wsYear && /^\d{4}$/.test(String(ui.wsYear))) ? String(ui.wsYear) : today().slice(0, 4);
+  }
+
+  // 기간(from~to · YYYY-MM-DD) 안의 내 ⭕ 기록을 예배별로 셉니다 (많은 순 → 원래 순서).
+  function worshipRangeSummary(fromDs, toDs) {
+    var items = worshipItemsAll();
+    var byId = {};
+    var i;
+    for (i = 0; i < items.length; i++) byId[items[i].id] = items[i];
+    var counts = {}, total = 0;
+    var logs = S.worship_logs || [];
+    for (i = 0; i < logs.length; i++) {
+      var l = logs[i];
+      if (l.user_id !== myId()) continue;
+      if (!l.worshipped_on || l.worshipped_on < fromDs || l.worshipped_on > toDs) continue;
+      if (!byId[l.item_id]) continue;
+      counts[l.item_id] = (counts[l.item_id] || 0) + 1;
+      total++;
+    }
+    var rows = [];
+    for (i = 0; i < items.length; i++) {
+      var c = counts[items[i].id] || 0;
+      if (c > 0) rows.push({ item: items[i], count: c, order: i });
+    }
+    rows.sort(function (a, b) { return (b.count - a.count) || (a.order - b.order); });
+    return { total: total, rows: rows, counts: counts, items: items };
+  }
+
+  // 기간 안 날짜별 ⭕ 개수 (달력 칸 표시용)
+  function worshipDayCounts(fromDs, toDs) {
+    var out = {};
+    var items = worshipItemsAll();
+    var known = {};
+    var i;
+    for (i = 0; i < items.length; i++) known[items[i].id] = true;
+    var logs = S.worship_logs || [];
+    for (i = 0; i < logs.length; i++) {
+      var l = logs[i];
+      if (l.user_id !== myId()) continue;
+      if (!l.worshipped_on || l.worshipped_on < fromDs || l.worshipped_on > toDs) continue;
+      if (!known[l.item_id]) continue;
+      out[l.worshipped_on] = (out[l.worshipped_on] || 0) + 1;
+    }
+    return out;
+  }
+
+  function worshipTotalsHtml(summary, titleTxt, sumTxt, emptyTxt) {
+    var html = '<div class="ws-totals" id="ws-totals">' +
+      '<div class="ws-total-head"><strong>' + esc(titleTxt) + '</strong>' +
+        (sumTxt ? '<span class="ws-total-sum">' + esc(sumTxt) + '</span>' : '') +
+      '</div>';
+    if (!summary.rows.length) {
+      html += '<p class="ws-total-empty">' + esc(emptyTxt) + '</p>';
+    } else {
+      var max = summary.rows[0].count || 1;
+      html += '<div class="ws-trows">' + summary.rows.map(function (r) {
+        var pct = Math.max(10, Math.round(r.count / max * 100));
+        return '<div class="ws-trow" data-ws-total-item="' + esc(r.item.preset_key || r.item.id) + '">' +
+          '<span class="ws-tname">' + esc(worshipTinyLabel(r.item)) + '</span>' +
+          '<span class="ws-tbar" aria-hidden="true"><i style="width:' + pct + '%"></i></span>' +
+          '<span class="ws-tnum">' + r.count + '번</span>' +
+        '</div>';
+      }).join('') + '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  // ── 이번 주: 컴팩트 주간 매트릭스 (기존 그대로 + 머리줄 sticky) ──
+  function worshipWeekBody(items, t) {
     var weekDates = weekDatesFromNow();
-    var t = today();
-    var items = activeWorshipItems();
-    var total = 0, doneCount = 0;
+    var doneCount = 0;
 
     var headCells = weekDates.map(function (ds) {
       var d = parseYmd(ds);
@@ -3168,7 +3281,6 @@
           // 예배하는 날이 아니면 — (누를 수 없는 흐린 표시)
           return '<span class="wm-off" aria-hidden="true">—</span>';
         }
-        total++;
         var isToday = ds === t;
         var isFuture = ds > t;
         var on = worshipStampOn(it.id, ds);
@@ -3188,13 +3300,7 @@
     var mon = parseYmd(weekDates[0]);
     var sun = parseYmd(weekDates[6]);
     var rangeTxt = (mon.getMonth() + 1) + '월 ' + mon.getDate() + '일 ~ ' + (sun.getMonth() + 1) + '월 ' + sun.getDate() + '일';
-    var html = '<section class="card worship-card" id="worship-card" aria-label="이번 주 나의 예배 생활 · ' + esc(rangeTxt) + '">' +
-      '<div class="wcard-head"><h2>⛪ 이번 주 나의 예배 생활</h2></div>' +
-      '<div class="worship-actions">' +
-        '<span class="wm-count" title="' + esc(rangeTxt) + '">이번 주 ⭕ ' + doneCount + '번</span>' +
-        '<button type="button" class="btn btn-secondary btn-small ws-act" data-action="open-sheet" data-sheet="worship_item" aria-label="예배 직접 추가">＋ 추가</button>' +
-        '<button type="button" class="btn btn-ghost btn-small ws-act" data-action="open-sheet" data-sheet="worship_config" aria-label="예배 구성하기">⚙ 구성</button>' +
-      '</div>';
+    var html = '';
     if (!items.length) {
       html += '<div class="empty promise-empty"><span class="empty-emoji" aria-hidden="true">⛪</span><strong>켜 둔 예배가 없어요</strong><span>‘⚙ 구성’에서 우리 교회 예배를 켜 보세요.</span></div>';
     } else {
@@ -3203,28 +3309,204 @@
         rows +
       '</div>';
     }
-    html += '</section>';
+    return { html: html, doneCount: doneCount, rangeTxt: rangeTxt };
+  }
+
+  // ── 이번 달: 달력 + 고른 날 예배 요약 + 예배별 합계 ──
+  function worshipMonthBody(items, t) {
+    var mk = wsMonthStart();
+    var y = parseInt(mk.slice(0, 4), 10), mo = parseInt(mk.slice(5, 7), 10);
+    var curY = parseInt(t.slice(0, 4), 10), curMo = parseInt(t.slice(5, 7), 10);
+    var first = new Date(y, mo - 1, 1);
+    var daysInMonth = new Date(y, mo, 0).getDate();
+    var offset = (first.getDay() + 6) % 7; // 월요일 시작
+    var fromDs = mk + '-01', toDs = mk + '-' + pad2(daysInMonth);
+    var summary = worshipRangeSummary(fromDs, toDs);
+    var dayCounts = worshipDayCounts(fromDs, toDs);
+
+    var selDay = (ui.wsSelDay && monthKey(ui.wsSelDay) === mk && ui.wsSelDay <= t) ? ui.wsSelDay : '';
+    if (ui.wsSelDay && ui.wsSelDay !== selDay) ui.wsSelDay = '';
+
+    var cells = '';
+    var b, d;
+    for (b = 0; b < offset; b++) cells += '<span class="ws-md-blank" aria-hidden="true"></span>';
+    for (d = 1; d <= daysInMonth; d++) {
+      var ds = mk + '-' + pad2(d);
+      var wd = new Date(y, mo - 1, d).getDay();
+      var cnt = dayCounts[ds] || 0;
+      var isFuture = ds > t;
+      var lv = cnt >= 4 ? 4 : cnt >= 3 ? 3 : cnt >= 2 ? 2 : 1;
+      var cls = 'ws-md' + (cnt ? ' is-on ws-lv' + lv : '') +
+        (ds === t ? ' is-today' : '') + (ds === selDay ? ' is-sel' : '') + (isFuture ? ' is-future' : '') +
+        (wd === 0 ? ' is-sun' : '') + (wd === 6 ? ' is-sat' : '');
+      var aria = fmtMonthDayKo(ds) + (cnt ? ' · 예배 ⭕ ' + cnt + '번' : ' · 예배 ⭕ 없음') + (isFuture ? ' · 아직 오지 않은 날' : '');
+      cells += '<button type="button" class="' + cls + '" data-action="ws-day" data-date="' + ds + '" data-ws-md-date="' + ds + '" aria-pressed="' + (ds === selDay ? 'true' : 'false') + '" aria-label="' + esc(aria) + '"' + (isFuture ? ' disabled' : '') + '>' +
+        '<span class="ws-mdnum">' + d + '</span>' +
+        (cnt ? '<span class="ws-mdcnt ' + (cnt === 1 ? 'is-one' : 'is-many') + '" aria-hidden="true">' + (cnt === 1 ? '⭕' : String(cnt)) + '</span>' : '') +
+      '</button>';
+    }
+
+    var wdHtml = '<div class="ws-md-wd" aria-hidden="true">' + WS_WD_MON.map(function (w, idx) {
+      return '<span' + (idx === 6 ? ' class="is-sun"' : idx === 5 ? ' class="is-sat"' : '') + '>' + w + '</span>';
+    }).join('') + '</div>';
+
+    var html = '<div class="ws-cal">' +
+      '<div class="ws-nav">' +
+        '<button type="button" class="ws-nav-btn" data-action="ws-month-nav" data-delta="-1" aria-label="이전 달">&lt;</button>' +
+        '<strong class="ws-nav-title" id="ws-month-title">' + y + '년 ' + mo + '월</strong>' +
+        '<button type="button" class="ws-nav-btn" data-action="ws-month-nav" data-delta="1" aria-label="다음 달">&gt;</button>' +
+      '</div>' +
+      wdHtml +
+      '<div class="ws-md-grid" role="group" aria-label="' + y + '년 ' + mo + '월 예배 달력">' + cells + '</div>' +
+    '</div>';
+
+    var foot = '';
+    if (!selDay || mk !== monthKey(t)) {
+      foot = '<div class="ws-cal-foot">' +
+        (selDay ? '' : '<span class="ws-hint">날짜를 누르면 그날의 예배를 볼 수 있어요.</span>') +
+        (mk !== monthKey(t) ? '<button type="button" class="mini-btn ws-now-btn" data-action="ws-month-today">이번 달 보기</button>' : '') +
+      '</div>';
+    }
+    html += foot;
+
+    if (selDay) {
+      var selWd = parseYmd(selDay).getDay();
+      var chips = [];
+      for (var q = 0; q < items.length; q++) {
+        var it = items[q];
+        var on = worshipStampOn(it.id, selDay);
+        var scheduled = it.is_enabled && it.days.indexOf(selWd) >= 0;
+        if (!scheduled && !on) continue;
+        chips.push({ item: it, on: on });
+      }
+      var dayCnt = dayCounts[selDay] || 0;
+      html += '<div class="ws-daybox" id="ws-daybox" data-date="' + selDay + '">' +
+        '<div class="ws-daybox-head"><strong class="ws-daybox-date">📌 ' + esc(fmtMonthDayKo(selDay)) + '</strong>' +
+          '<span class="ws-daybox-cnt">⭕ ' + dayCnt + '번</span></div>' +
+        (chips.length
+          ? '<div class="ws-daychips">' + chips.map(function (c) {
+              var nm = c.item.name || '예배';
+              return '<button type="button" class="ws-wchip' + (c.on ? ' is-on' : '') + '" data-action="worship-stamp" data-id="' + esc(c.item.id) + '" data-date="' + selDay + '" aria-pressed="' + (c.on ? 'true' : 'false') + '" aria-label="' + esc(nm + ' ' + fmtMonthDayKo(selDay) + (c.on ? ' ⭕ 표시됨 · 누르면 취소' : ' ⭕ 표시하기')) + '">' +
+                '<span class="ws-wmark" aria-hidden="true">' + (c.on ? '⭕' : '○') + '</span><span class="ws-wname">' + esc(nm) + '</span></button>';
+            }).join('') + '</div>'
+          : '<p class="ws-daybox-none">이 날은 예배 일정이 없어요.</p>') +
+      '</div>';
+    }
+
+    var periodTxt = (y === curY ? mo + '월' : y + '년 ' + mo + '월');
+    html += worshipTotalsHtml(summary, (y === curY ? mo + '월' : y + '년 ' + mo + '월') + ' 예배별 합계',
+      '총 ⭕ ' + summary.total + '번', '아직 ' + periodTxt + '에 찍은 ⭕가 없어요. 날짜를 눌러 예배를 표시해 보세요.');
+    return {
+      html: html,
+      badge: periodTxt + ' · ⭕ ' + summary.total + '번',
+      title: (y === curY && mo === curMo) ? '⛪ 이번 달 나의 예배 생활' : '⛪ ' + y + '년 ' + mo + '월 나의 예배 생활',
+      aria: y + '년 ' + mo + '월 나의 예배 생활'
+    };
+  }
+
+  // ── 올해: 12달 한눈에 + 올해 합계 ──
+  function worshipYearBody(items, t) {
+    var y = wsYearStart();
+    var curY = t.slice(0, 4);
+    var fromDs = y + '-01-01', toDs = y + '-12-31';
+    var summary = worshipRangeSummary(fromDs, toDs);
+    var dayCounts = worshipDayCounts(fromDs, toDs);
+    var monthCounts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    Object.keys(dayCounts).forEach(function (ds) {
+      var m = parseInt(ds.slice(5, 7), 10);
+      if (m >= 1 && m <= 12) monthCounts[m - 1] += dayCounts[ds];
+    });
+    var maxM = Math.max.apply(null, monthCounts.concat([1]));
+    var tiles = '';
+    for (var m = 1; m <= 12; m++) {
+      var cnt = monthCounts[m - 1];
+      var ratio = cnt / maxM;
+      var lv = cnt ? (ratio > 0.75 ? 4 : ratio > 0.5 ? 3 : ratio > 0.25 ? 2 : 1) : 0;
+      var ymk = y + '-' + pad2(m);
+      var isCur = (y === curY && m === parseInt(t.slice(5, 7), 10));
+      var cls = 'ws-ym' + (cnt ? ' is-on ws-lv' + lv : '') + (isCur ? ' is-current' : '');
+      tiles += '<button type="button" class="' + cls + '" data-action="ws-year-month" data-month="' + ymk + '" aria-label="' + esc(y + '년 ' + m + '월 · ⭕ ' + cnt + '번 · 이 달 보기') + '">' +
+        '<span class="ws-ym-name">' + m + '월</span>' +
+        '<span class="ws-ym-num">' + cnt + '<span class="ws-ym-unit">번</span></span>' +
+        '<span class="ws-ym-bar" aria-hidden="true"><i style="width:' + (cnt ? Math.max(10, Math.round(ratio * 100)) : 0) + '%"></i></span>' +
+      '</button>';
+    }
+    var html = '<div class="ws-year">' +
+      '<div class="ws-nav">' +
+        '<button type="button" class="ws-nav-btn" data-action="ws-year-nav" data-delta="-1" aria-label="이전 해">&lt;</button>' +
+        '<strong class="ws-nav-title" id="ws-year-title">' + y + '년</strong>' +
+        '<button type="button" class="ws-nav-btn" data-action="ws-year-nav" data-delta="1" aria-label="다음 해">&gt;</button>' +
+      '</div>' +
+      '<div class="ws-ygrid" role="group" aria-label="' + y + '년 예배 달력 (12달)">' + tiles + '</div>' +
+    '</div>';
+    html += '<div class="ws-cal-foot"><span class="ws-hint">달을 누르면 그 달의 예배를 한눈에 볼 수 있어요.</span>' +
+      (y !== curY ? '<button type="button" class="mini-btn ws-now-btn" data-action="ws-year-today">올해 보기</button>' : '') + '</div>';
+    html += '<p class="ws-ysum"><strong>' + (y === curY ? '올해 총' : y + '년 총') + ' <span class="ws-ysum-big">⭕ ' + summary.total + '번</span></strong></p>';
+    html += worshipTotalsHtml(summary, '예배별 ' + (y === curY ? '올해' : y + '년') + ' 합계', '',
+      '아직 ' + y + '년에 찍은 ⭕가 없어요. 달을 눌러 예배를 표시해 보세요.');
+    return {
+      html: html,
+      badge: y + '년 · ⭕ ' + summary.total + '번',
+      title: (y === curY) ? '⛪ 올해 나의 예배 생활' : '⛪ ' + y + '년 나의 예배 생활',
+      aria: y + '년 나의 예배 생활'
+    };
+  }
+
+  function worshipLifeCard() {
+    var t = today();
+    var view = wsViewKey();
+    var items = activeWorshipItems();
+    var title = '⛪ 이번 주 나의 예배 생활', badge = '', aria = '', body = '';
+
+    if (view === 'month') {
+      var mb = worshipMonthBody(items, t);
+      body = mb.html; badge = mb.badge; title = mb.title; aria = mb.aria;
+    } else if (view === 'year') {
+      var yb = worshipYearBody(items, t);
+      body = yb.html; badge = yb.badge; title = yb.title; aria = yb.aria;
+    } else {
+      var wb = worshipWeekBody(items, t);
+      body = wb.html; badge = '이번 주 ⭕ ' + wb.doneCount + '번'; aria = '이번 주 나의 예배 생활 · ' + wb.rangeTxt;
+    }
+
+    var tabs = '<div class="ws-tabs" role="tablist" aria-label="예배 생활 기간 고르기">' + WS_VIEWS.map(function (v) {
+      var on = (v.key === view);
+      return '<button type="button" role="tab" class="ws-tab' + (on ? ' is-active' : '') + '" aria-selected="' + (on ? 'true' : 'false') + '" data-action="ws-view" data-view="' + v.key + '">' + v.label + '</button>';
+    }).join('') + '</div>';
+
+    var html = '<section class="card worship-card" id="worship-card" data-ws-view="' + view + '" aria-label="' + esc(aria) + '">' +
+      '<div class="wcard-head"><h2>' + esc(title) + '</h2></div>' +
+      tabs +
+      '<div class="worship-actions">' +
+        '<span class="wm-count" title="' + esc(aria) + '">' + esc(badge) + '</span>' +
+        '<button type="button" class="btn btn-secondary btn-small ws-act" data-action="open-sheet" data-sheet="worship_item" aria-label="예배 직접 추가">＋ 추가</button>' +
+        '<button type="button" class="btn btn-ghost btn-small ws-act" data-action="open-sheet" data-sheet="worship_config" aria-label="예배 구성하기">⚙ 구성</button>' +
+      '</div>' +
+      body +
+    '</section>';
     return html;
   }
 
   // 예배/날짜 칸을 누르면 ⭕ 추가 · 다시 누르면 깔끔하게 취소 (못한 날은 아무 표시도 하지 않아요)
   async function toggleWorshipStamp(itemId, date) {
     var item = findWorshipItem(itemId);
-    if (!item || !item.is_enabled) return;
+    if (!item) return;
     var ds = String(date || '');
     if (ds > today()) { toast('아직 오지 않은 날이에요. 그날이 오면 ⭕ 표시할 수 있어요.'); return; }
-    if (item.days.indexOf(parseYmd(ds).getDay()) < 0) return;
     var existing = null;
     var logs = S.worship_logs || [];
     for (var i = 0; i < logs.length; i++) {
       if (logs[i].item_id === itemId && logs[i].worshipped_on === ds && logs[i].user_id === myId()) { existing = logs[i]; break; }
     }
+    // v0.2.7: 이미 찍은 ⭕는 예배를 꺼 두었거나 요일이 바뀌었어도 취소할 수 있게 먼저 지웁니다
     if (existing) {
       await dbRemove('worship_logs', existing.id);
       render();
       toast('⭕ 표시를 지웠어요.');
       return;
     }
+    if (!item.is_enabled) return;
+    if (item.days.indexOf(parseYmd(ds).getDay()) < 0) return;
     var realId = itemId;
     if (item.is_preset && !item.row) {
       // 기본 예배를 처음 누르면 이 기기의 설정 행을 하나 만들어 둡니다 (Supabase 에서도 진짜 id 가 생겨요)
@@ -3329,6 +3611,12 @@
   function todoItemHtml(x) {
     var t = today();
     var overdue = !x.is_done && x.todo_date < t;
+    var beforeMin = (Number(x.notify_before) === 10 || Number(x.notify_before) === 30) ? Number(x.notify_before) : 0;
+    var beforeTxt = beforeMin === 0 ? '정각' : (beforeMin + '분 전');
+    // v0.2.7: 시간이 있는 할 일에는 🔔 알림 켜기/끄기 칩을 바로 보여 줍니다
+    var bell = x.todo_time
+      ? '<button type="button" class="todo-bell' + (x.notify ? ' is-on' : '') + '" data-action="todo-notify" data-id="' + esc(x.id) + '" aria-pressed="' + (x.notify ? 'true' : 'false') + '" aria-label="' + esc((x.title || '할 일') + ' 알림 ' + (x.notify ? '끄기 · ' + beforeTxt + ' 알림' : '켜기')) + '">' + (x.notify ? '🔔 알림 켬' : '🔕 알림 끔') + '</button>'
+      : '';
     return '<article class="todo-item' + (x.is_done ? ' is-done' : '') + '" data-todo-id="' + esc(x.id) + '">' +
       '<div class="todo-row">' +
         '<button type="button" class="todo-check' + (x.is_done ? ' is-on' : '') + '" data-action="todo-toggle" data-id="' + esc(x.id) + '" aria-pressed="' + (x.is_done ? 'true' : 'false') + '" aria-label="' + (x.is_done ? '완료 표시 풀기' : '완료 표시하기') + '">' + (x.is_done ? '✓' : '') + '</button>' +
@@ -3336,13 +3624,15 @@
           '<h3 class="todo-title">' + esc(x.title) + '</h3>' +
           '<div class="todo-meta">' +
             '<span class="todo-date">📅 ' + esc(fmtMonthDayKo(x.todo_date)) + (overdue ? ' · 지난 날' : '') + '</span>' +
-            (x.todo_time ? '<span class="todo-time">🕘 ' + esc(x.todo_time) + '</span>' : '') +
+            (x.todo_time ? '<span class="todo-time">🕘 ' + esc(x.todo_time) + (x.notify ? ' · ' + beforeTxt : '') + '</span>' : '') +
             (x.is_done ? '<span class="todo-badge">✓ 완료</span>' : '') +
+            bell +
           '</div>' +
           (x.memo ? '<p class="todo-memo">' + esc(x.memo) + '</p>' : '') +
         '</div>' +
       '</div>' +
       '<div class="todo-acts">' +
+        '<button type="button" class="mini-btn todo-ics-btn" data-action="todo-ics" data-id="' + esc(x.id) + '">📅 캘린더에 담기 (.ics)</button>' +
         '<button type="button" class="mini-btn" data-action="todo-edit" data-id="' + esc(x.id) + '">고치기</button>' +
         '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="personal_todos" data-id="' + esc(x.id) + '">삭제</button>' +
       '</div>' +
@@ -3355,6 +3645,7 @@
     var list = todosFiltered();
     var html = subviewHead('✅ 오늘 할 일 · 개인 일정');
     html += privacyNote('이 할 일과 개인 일정은 나만 볼 수 있고, 이 기기에만 저장돼요.');
+    html += '<p class="todo-help-line">🔔 할 일에 시간을 넣으면 그 시각에 알림으로 알려 드려요. 휴대폰이 잠겨 있어도 꼭 받아야 할 일정은 <b>📅 캘린더에 담기 (.ics)</b>를 눌러 휴대폰 캘린더에 담아 주세요.</p>';
     html += chipRow(TODO_FILTERS, f, 'todo-filter', 'f');
     html += '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="personal_todo">＋ 할 일 추가</button>';
     if (!list.length) {
@@ -3373,8 +3664,259 @@
     var next = !td.is_done;
     var nowIso = new Date().toISOString();
     await dbUpdate('personal_todos', id, { is_done: next, done_at: next ? nowIso : null, updated_at: nowIso });
+    if (next) removeTodoReminder(id);
     render();
     toast(next ? '✅ 완료! 오늘 할 일 하나를 해냈어요.' : '완료 표시를 풀었어요.');
+  }
+
+  /* ---------- 🔔 v0.2.7: 할 일 알림 (앱 안 배너 · 브라우저 알림 · 작은 종소리) ----------
+     · 0원 · 이 기기에서만 동작: 앱이 열려 있을 때 20초마다 확인합니다.
+     · 한 할 일은 notified_key(YYYY-MM-DD HH:MM) 당 한 번만 울려요.
+     · 휴대폰이 잠겨 있어도 울리려면 [📅 캘린더에 담기 (.ics)]로 캘린더에 담아 주세요. */
+
+  var TODO_REMIND_CHECK_MS = 20000;          // 20초마다 확인
+  var TODO_REMIND_GRACE_MS = 60 * 60000;     // 정한 시각에서 1시간 안에 앱을 열었을 때만 알려요
+  var todoRemindTicker = null;
+
+  function todoReminderKey(td) { return String(td.todo_date || '') + ' ' + String(td.todo_time || ''); }
+
+  // 정한 시각(분 단위)에서 notify_before 분을 뺀 때를 밀리초로
+  function todoRemindAt(td) {
+    var d = parseYmd(td.todo_date);
+    var hm = String(td.todo_time || '').split(':');
+    var hh = parseInt(hm[0], 10) || 0, mm = parseInt(hm[1], 10) || 0;
+    var at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hh, mm, 0, 0).getTime();
+    return at - (Number(td.notify_before) || 0) * 60000;
+  }
+
+  function requestNotifyPermission() {
+    try {
+      if (typeof window.Notification === 'undefined') return;
+      if (window.Notification.permission === 'default' && typeof window.Notification.requestPermission === 'function') {
+        var p = window.Notification.requestPermission();
+        if (p && typeof p.catch === 'function') p.catch(function () { /* 거절해도 앱 안 알림은 그대로 동작 */ });
+      }
+    } catch (e) { /* 브라우저가 알림을 못 물어봐도 앱은 그대로 */ }
+  }
+
+  function todoChime() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      var ctx = new AC();
+      var now = ctx.currentTime;
+      [784, 988].forEach(function (freq, idx) {
+        var o = ctx.createOscillator();
+        var g = ctx.createGain();
+        o.type = 'sine';
+        o.frequency.value = freq;
+        var t0 = now + idx * 0.22;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.08, t0 + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.7);
+        o.connect(g);
+        g.connect(ctx.destination);
+        o.start(t0);
+        o.stop(t0 + 0.8);
+      });
+      setTimeout(function () { try { ctx.close(); } catch (e) { /* ignore */ } }, 1800);
+    } catch (e) { /* 소리가 안 나도 알림은 그대로 */ }
+  }
+
+  function todoRemindRoot() {
+    var root = document.getElementById('todo-remind-root');
+    if (!root) {
+      root = document.createElement('div');
+      root.id = 'todo-remind-root';
+      root.className = 'todo-remind-root';
+      root.setAttribute('aria-live', 'assertive');
+      document.body.appendChild(root);
+    }
+    return root;
+  }
+
+  function removeTodoReminder(id) {
+    var root = document.getElementById('todo-remind-root');
+    if (!root) return;
+    var el = root.querySelector('[data-remind-id="' + String(id).replace(/"/g, '') + '"]');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+
+  function showTodoReminder(td) {
+    if (!td) return;
+    var root = todoRemindRoot();
+    if (root.querySelector('[data-remind-id="' + String(td.id).replace(/"/g, '') + '"]')) return;
+    var el = document.createElement('div');
+    el.className = 'todo-remind-banner';
+    el.setAttribute('role', 'alert');
+    el.setAttribute('data-remind-id', td.id);
+    el.innerHTML =
+      '<div class="trb-main">' +
+        '<div class="trb-text"><strong>🔔 지금 할 일: ' + esc(td.title) + '</strong>' +
+          '<span class="trb-sub">🕘 ' + esc((td.todo_time || '') + ' · ' + fmtMonthDayKo(td.todo_date)) + (td.memo ? ' · ' + esc(td.memo) : '') + '</span></div>' +
+      '</div>' +
+      '<div class="trb-acts">' +
+        '<button type="button" class="trb-btn trb-done" data-action="todo-remind-done" data-id="' + esc(td.id) + '">완료</button>' +
+        '<button type="button" class="trb-btn trb-close" data-action="todo-remind-close" data-id="' + esc(td.id) + '">닫기</button>' +
+      '</div>';
+    root.appendChild(el);
+    todoChime();
+    try {
+      if (typeof window.Notification !== 'undefined' && window.Notification.permission === 'granted') {
+        new window.Notification('믿음 한 걸음 · 할 일 알림', {
+          body: '🔔 지금 할 일: ' + td.title + (td.todo_time ? ' (' + td.todo_time + ')' : ''),
+          tag: 'todo-' + td.id
+        });
+      }
+    } catch (e) { /* 브라우저 알림을 못 띄워도 앱 안 배너는 보여요 */ }
+  }
+
+  // 20초마다 도는 알림 확인 — 한 할 일은 notified_key(YYYY-MM-DD HH:MM) 당 한 번만 울려요
+  function checkTodoReminders(nowMs) {
+    if (!S) return;
+    var now = (typeof nowMs === 'number') ? nowMs : Date.now();
+    var mine = myTodos();
+    for (var i = 0; i < mine.length; i++) {
+      var td = mine[i];
+      if (td.is_done || !td.notify || !td.todo_time || !td.todo_date) continue;
+      var key = todoReminderKey(td);
+      if (td.notified_key === key) continue;
+      var due = todoRemindAt(td);
+      if (now < due) continue;
+      if (now - due > TODO_REMIND_GRACE_MS) continue;
+      td.notified_key = key;
+      showTodoReminder(td);
+      dbUpdate('personal_todos', td.id, { notified_key: key }).catch(function () { /* 저장이 늦어도 배너는 이미 떴어요 */ });
+    }
+  }
+
+  function startTodoReminderTicker() {
+    if (todoRemindTicker) return;
+    todoRemindTicker = setInterval(function () { checkTodoReminders(); }, TODO_REMIND_CHECK_MS);
+    if (document.addEventListener) {
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) checkTodoReminders();
+      });
+    }
+  }
+
+  async function toggleTodoNotify(id) {
+    var td = findTodo(id);
+    if (!td) return;
+    if (!td.todo_time) { toast('알림을 받으려면 시간을 먼저 골라 주세요.'); return; }
+    var next = !td.notify;
+    var nowIso = new Date().toISOString();
+    await dbUpdate('personal_todos', id, {
+      notify: next, notified_key: next ? '' : (td.notified_key || ''), updated_at: nowIso
+    });
+    if (next) { removeTodoReminder(id); requestNotifyPermission(); }
+    render();
+    if (next) {
+      toast('🔔 알림을 켰어요. 이 앱이 열려 있을 때 ' + td.todo_time + '에 알려 드려요.');
+      setTimeout(function () { checkTodoReminders(); }, 400);
+    } else {
+      toast('🔕 할 일 알림을 껐어요.');
+    }
+  }
+
+  /* ---------- 📅 v0.2.7: 할 일을 휴대폰 캘린더에 담기 (.ics · VALARM) ----------
+     표준 iCalendar(text/calendar) 파일 하나를 내려받아, 삼성·안드로이드·아이폰 캘린더에서
+     화면이 잠겨 있어도 정한 시각(정각/10분 전/30분 전)에 울리게 합니다. */
+
+  function icsEscape(v) {
+    return String(v == null ? '' : v)
+      .replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,')
+      .replace(/\r?\n/g, '\\n');
+  }
+
+  // RFC 5545: 한 줄은 75 바이트 이하로 접습니다 (UTF-8 글자는 3바이트)
+  function icsFold(line) {
+    var s = String(line);
+    var out = [], cur = '', bytes = 0;
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      var code = s.charCodeAt(i);
+      if (code >= 0xD800 && code <= 0xDBFF && i + 1 < s.length) { ch += s.charAt(i + 1); i++; } // 이모지 등 서로게이트 쌍
+      var b = encodeURIComponent(ch).replace(/%[0-9A-F]{2}/g, 'x').length;
+      if (bytes + b > 75) { out.push(cur); cur = ' ' + ch; bytes = 1 + b; }
+      else { cur += ch; bytes += b; }
+    }
+    out.push(cur);
+    return out.join('\r\n');
+  }
+
+  function icsUtcStamp(d) {
+    return d.getUTCFullYear() + pad2(d.getUTCMonth() + 1) + pad2(d.getUTCDate()) + 'T' +
+      pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + pad2(d.getUTCSeconds()) + 'Z';
+  }
+
+  function icsLocalStamp(d) {
+    return d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate()) + 'T' +
+      pad2(d.getHours()) + pad2(d.getMinutes()) + '00';
+  }
+
+  function buildTodoIcs(td) {
+    var date = parseYmd(td.todo_date);
+    var before = (Number(td.notify_before) === 10 || Number(td.notify_before) === 30) ? Number(td.notify_before) : 0;
+    var hasTime = !!td.todo_time;
+    var uid = 'todo-' + String(td.id || 'x').replace(/[^A-Za-z0-9_-]/g, '') + '@faith-one-step';
+    var lines = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Faith One Step//Todo Reminder//KO',
+      'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+      'BEGIN:VEVENT',
+      'UID:' + uid,
+      'DTSTAMP:' + icsUtcStamp(new Date())
+    ];
+    if (hasTime) {
+      var hm = String(td.todo_time).split(':');
+      var hh = parseInt(hm[0], 10) || 0, mm = parseInt(hm[1], 10) || 0;
+      var st = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hh, mm, 0, 0);
+      var en = new Date(st.getTime() + 30 * 60000);
+      lines.push('DTSTART:' + icsLocalStamp(st));
+      lines.push('DTEND:' + icsLocalStamp(en));
+    } else {
+      var nd = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+      lines.push('DTSTART;VALUE=DATE:' + String(td.todo_date).replace(/-/g, ''));
+      lines.push('DTEND;VALUE=DATE:' + ymd(nd).replace(/-/g, ''));
+    }
+    lines.push('SUMMARY:' + icsEscape('🔔 ' + (td.title || '할 일')));
+    lines.push('DESCRIPTION:' + icsEscape('믿음 한 걸음 · 오늘 할 일') + (td.memo ? '\\n' + icsEscape(td.memo) : '') + (hasTime ? '' : '\\n시간 미정 — 오전 9시에 알려 드려요'));
+    lines.push('BEGIN:VALARM');
+    lines.push('ACTION:DISPLAY');
+    lines.push('DESCRIPTION:' + icsEscape(td.title || '할 일'));
+    if (hasTime) {
+      lines.push('TRIGGER:-PT' + before + 'M');
+    } else {
+      var al = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 9, 0, 0, 0);
+      lines.push('TRIGGER;VALUE=DATE-TIME:' + icsUtcStamp(al));
+    }
+    lines.push('END:VALARM');
+    lines.push('END:VEVENT');
+    lines.push('END:VCALENDAR');
+    var out = [];
+    for (var i = 0; i < lines.length; i++) out.push(icsFold(lines[i]));
+    return out.join('\r\n') + '\r\n';
+  }
+
+  function downloadTodoIcs(td) {
+    if (!td) return;
+    try {
+      var text = buildTodoIcs(td);
+      var blob = new Blob([text], { type: 'text/calendar;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var safeTitle = String(td.title || '할일').replace(/[\\/:*?"<>|;,\s]+/g, '').slice(0, 24) || '할일';
+      var fname = '믿음한걸음_할일_' + safeTitle + '_' + td.todo_date + '.ics';
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = fname;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) { /* ignore */ } }, 600);
+      toast('📅 캘린더에 담을 파일(.ics)을 만들었어요. 내려받은 파일을 눌러 캘린더에 담아 주세요.');
+    } catch (e) {
+      toast('캘린더 파일을 만들지 못했어요. 다시 시도해 주세요.');
+    }
   }
 
   /* ---------- 📝 나만의 메모장 (🔒 나만 보기) ---------- */
@@ -4187,6 +4729,10 @@
   function personalTodoFields(ctx) {
     var td = ctx.id ? findTodo(ctx.id) : null;
     var defDate = td ? td.todo_date : (ctx.date || today());
+    var notifyOn = !!(td && td.notify);
+    var before = td ? Number(td.notify_before) || 0 : 0;
+    if (TODO_NOTIFY_MINS.indexOf(before) < 0) before = 0;
+    var beforeLabel = TODO_NOTIFY_LABELS[TODO_NOTIFY_MINS.indexOf(before)];
     return '<div class="form-row"><label class="form-label" for="f-td-date">날짜</label>' +
         '<input class="form-input" id="f-td-date" type="date" name="todo_date" value="' + esc(defDate) + '"></div>' +
       '<div class="form-row"><label class="form-label" for="f-td-time">시간 <span class="opt">(선택)</span></label>' +
@@ -4195,6 +4741,20 @@
         '<input class="form-input" id="f-td-title" type="text" name="title" maxlength="80" placeholder="예) 출근 · 은행 방문 · 거래처 미팅" value="' + esc(td ? td.title : '') + '"></div>' +
       '<div class="form-row"><label class="form-label" for="f-td-memo">짧은 메모 <span class="opt">(선택)</span></label>' +
         '<input class="form-input" id="f-td-memo" type="text" name="memo" maxlength="200" placeholder="예) 3시까지 · 준비물 챙기기" value="' + esc(td ? (td.memo || '') : '') + '"></div>' +
+      '<div class="form-row todo-nrow">' +
+        '<span class="form-label">🔔 알림</span>' +
+        '<label class="todo-nswitch" for="f-td-notify">' +
+          '<input type="checkbox" id="f-td-notify" name="notify" value="1"' + (notifyOn ? ' checked' : '') + '>' +
+          '<span class="tns-track" aria-hidden="true"></span>' +
+          '<span class="tns-text">🔔 알림 켜기 / 끄기</span>' +
+        '</label>' +
+        '<p class="todo-notify-empty' + (notifyOn ? '' : ' is-hidden') + '" id="td-notify-empty" role="status">알림을 받으려면 시간을 먼저 골라 주세요.</p>' +
+        '<div class="todo-notify-when' + (notifyOn ? '' : ' is-hidden') + '" id="td-notify-when">' +
+          '<span class="form-label">언제 알릴까요?</span>' +
+          radioChips('notify_before', TODO_NOTIFY_LABELS, beforeLabel) +
+        '</div>' +
+        '<p class="form-help todo-notify-help">※ 이 앱이 열려 있을 때 정한 시간에 알림이 울려요. 휴대폰이 잠겨 있어도 꼭 받아야 할 일정은 [캘린더에 담기]를 눌러 주세요.</p>' +
+      '</div>' +
       '<p class="form-help">🔒 이 할 일은 <b>나만 보기</b> — 나만 볼 수 있고 이 기기에만 저장돼요.</p>';
   }
 
@@ -4931,25 +5491,39 @@
       var tdTime = val('todo_time');
       if (tdTime && !/^\d{2}:\d{2}$/.test(tdTime)) tdTime = '';
       var tdMemo = val('memo').slice(0, 200);
+      // v0.2.7: 🔔 알림 켜기 / 끄기 · 언제 알릴까요(정각 · 10분 전 · 30분 전)
+      var tdNotify = fd.get('notify') === '1' || fd.get('notify') === 'on';
+      var tdBeforeIdx = TODO_NOTIFY_LABELS.indexOf(val('notify_before'));
+      var tdBefore = tdBeforeIdx >= 0 ? TODO_NOTIFY_MINS[tdBeforeIdx] : 0;
+      if (tdNotify && !tdTime) throw new Error('알림을 받으려면 시간을 먼저 골라 주세요.');
+      if (tdNotify) requestNotifyPermission();
       var tdNow = new Date().toISOString();
       var tdCtx = ui.sheetCtx || {};
       if (tdCtx.id) {
         var tdRow = findTodo(tdCtx.id);
         if (!tdRow) throw new Error('할 일을 찾지 못했어요.');
         if (tdRow.user_id !== myId()) throw new Error('내가 적은 할 일만 고칠 수 있어요.');
-        await dbUpdate('personal_todos', tdRow.id, { todo_date: tdDate, todo_time: tdTime, title: tdTitle, memo: tdMemo, updated_at: tdNow });
+        var tdBecameOn = tdNotify && !tdRow.notify;
+        var tdKeyChanged = (tdRow.todo_date !== tdDate || (tdRow.todo_time || '') !== tdTime || tdBecameOn || (Number(tdRow.notify_before) || 0) !== tdBefore);
+        await dbUpdate('personal_todos', tdRow.id, {
+          todo_date: tdDate, todo_time: tdTime, title: tdTitle, memo: tdMemo,
+          notify: tdNotify, notify_before: tdBefore, notified_key: tdKeyChanged ? '' : (tdRow.notified_key || ''), updated_at: tdNow
+        });
         ui.todoFilter = tdRow.is_done ? 'done' : (tdDate > today() ? 'upcoming' : 'today');
         closeSheet(); render();
-        toast('✅ 할 일을 고쳤어요.');
+        toast('✅ 할 일을 고쳤어요.' + (tdNotify ? ' 🔔 알림도 함께 켜졌어요.' : ''));
+        setTimeout(function () { checkTodoReminders(); }, 400);
         return;
       }
       await dbAdd('personal_todos', {
         id: uid('td'), user_id: myId(), todo_date: tdDate, todo_time: tdTime, title: tdTitle, memo: tdMemo,
+        notify: tdNotify, notify_before: tdBefore, notified_key: '',
         is_done: false, done_at: null, is_sample: false, created_at: tdNow, updated_at: tdNow
       });
       ui.todoFilter = tdDate > today() ? 'upcoming' : 'today';
       closeSheet(); render();
       toast('✅ 할 일을 추가했어요. 이 할 일은 나만 볼 수 있어요.');
+      setTimeout(function () { checkTodoReminders(); }, 400);
       return;
     }
 
@@ -5489,6 +6063,28 @@
     if (mjDesc) mjDesc.setAttribute('content', APP_CONFIG.appName + ' — ' + APP_CONFIG.appTagline + ' · 성경 읽기·필사·기도·' + grp() + ' 나눔·선교·찬양');
   }
 
+  // v0.2.7: ⛪ 주간 예배 매트릭스의 월~일 머리즐이 상단 헤더 바로 아래에 sticky 로 붙을 수 있게
+  //        지금 헤더 높이를 CSS 변수(--ws-sticky-top)에 넣어 둡니다 (PC에서는 헤더가 없어 0).
+  function syncStickyTop() {
+    try {
+      var ah = document.getElementById('app-header');
+      var h = (ah && ah.getClientRects().length) ? Math.ceil(ah.getBoundingClientRect().height) : 0;
+      document.documentElement.style.setProperty('--ws-sticky-top', h + 'px');
+    } catch (e) { /* 기기에서 못 해도 붙임은 기본값으로 */ }
+  }
+
+  function watchHeaderHeight() {
+    try {
+      syncStickyTop();
+      var ah = document.getElementById('app-header');
+      if (ah && typeof ResizeObserver !== 'undefined') {
+        var ro = new ResizeObserver(function () { syncStickyTop(); });
+        ro.observe(ah);
+      }
+      window.addEventListener('resize', syncStickyTop);
+    } catch (e) { /* 선택사항 */ }
+  }
+
   function render() {
     var view = document.getElementById('view');
     if (!view || !S) return;
@@ -5525,6 +6121,7 @@
     if (sideLarge) sideLarge.setAttribute('aria-pressed', Prefs.data.large_text ? 'true' : 'false');
     if (ui.tab === 'prayer') paintTimer();
     if (ui.tab === 'today' && ui.todaySub === 'notes') filterNoteList();
+    syncStickyTop();
   }
 
   function toast(msg) {
@@ -5616,6 +6213,66 @@
         return;
       }
       if (action === 'worship-stamp') { run(function () { return toggleWorshipStamp(el.getAttribute('data-id'), el.getAttribute('data-date')); }); return; }
+      // ── v0.2.7: 예배 생활 보기 (이번 주 · 이번 달 · 올해) ──
+      if (action === 'ws-view') {
+        var wsV = el.getAttribute('data-view') || 'week';
+        ui.wsView = (wsV === 'month' || wsV === 'year') ? wsV : 'week';
+        var wsT = today();
+        if (ui.wsView === 'month') { ui.wsMonth = monthKey(wsT); ui.wsSelDay = ''; }
+        if (ui.wsView === 'year') { ui.wsYear = wsT.slice(0, 4); }
+        render();
+        return;
+      }
+      if (action === 'ws-month-nav') {
+        var wmk = wsMonthStart();
+        var wY = parseInt(wmk.slice(0, 4), 10), wM = parseInt(wmk.slice(5, 7), 10);
+        var wNext = new Date(wY, wM - 1 + (Number(el.getAttribute('data-delta')) || 0), 1);
+        ui.wsMonth = wNext.getFullYear() + '-' + pad2(wNext.getMonth() + 1);
+        ui.wsSelDay = '';
+        render();
+        return;
+      }
+      if (action === 'ws-month-today') {
+        ui.wsMonth = monthKey(today());
+        ui.wsSelDay = '';
+        ui.wsView = 'month';
+        render();
+        return;
+      }
+      if (action === 'ws-day') {
+        var wds = el.getAttribute('data-date') || '';
+        ui.wsSelDay = (ui.wsSelDay === wds) ? '' : wds;
+        render();
+        if (ui.wsSelDay) {
+          try {
+            var wdb = document.getElementById('ws-daybox');
+            if (wdb && wdb.scrollIntoView) wdb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          } catch (e1) { /* 스크롤은 선택사항 */ }
+        }
+        return;
+      }
+      if (action === 'ws-year-nav') {
+        var wYy = parseInt(wsYearStart(), 10) + (Number(el.getAttribute('data-delta')) || 0);
+        ui.wsYear = String(wYy);
+        ui.wsView = 'year';
+        render();
+        return;
+      }
+      if (action === 'ws-year-today') {
+        ui.wsYear = today().slice(0, 4);
+        ui.wsView = 'year';
+        render();
+        return;
+      }
+      if (action === 'ws-year-month') {
+        var wmk2 = el.getAttribute('data-month') || monthKey(today());
+        if (!/^\d{4}-\d{2}$/.test(wmk2)) wmk2 = monthKey(today());
+        ui.wsMonth = wmk2;
+        ui.wsView = 'month';
+        ui.wsSelDay = (wmk2 === monthKey(today())) ? today() : '';
+        render();
+        return;
+      }
       if (action === 'cal-nav') { calNav(Number(el.getAttribute('data-delta')) || 0); return; }
       if (action === 'cal-day') { ui.calSelectedDay = el.getAttribute('data-date'); render(); return; }
       if (action === 'cal-today') { ui.calMonth = monthKey(today()); ui.calSelectedDay = today(); render(); return; }
@@ -5623,6 +6280,17 @@
       if (action === 'todo-filter') { ui.todoFilter = el.getAttribute('data-f') || 'today'; render(); return; }
       if (action === 'todo-toggle') { run(function () { return toggleTodo(el.getAttribute('data-id')); }); return; }
       if (action === 'todo-edit') { openSheet('personal_todo', { id: el.getAttribute('data-id') }); return; }
+      // ── v0.2.7: 🔔 할 일 알림 · 📅 캘린더에 담기(.ics) ──
+      if (action === 'todo-notify') { run(function () { return toggleTodoNotify(el.getAttribute('data-id')); }); return; }
+      if (action === 'todo-ics') { e.preventDefault(); downloadTodoIcs(findTodo(el.getAttribute('data-id'))); return; }
+      if (action === 'todo-remind-done') {
+        var trdId = el.getAttribute('data-id');
+        removeTodoReminder(trdId);
+        var trd = findTodo(trdId);
+        if (trd && !trd.is_done) run(function () { return toggleTodo(trdId); });
+        return;
+      }
+      if (action === 'todo-remind-close') { removeTodoReminder(el.getAttribute('data-id')); return; }
       if (action === 'note-edit') { openSheet('personal_note', { id: el.getAttribute('data-id') }); return; }
       // ── v0.2.5 동작 ──
       if (action === 'community-scope') { ui.communityScope = el.getAttribute('data-f') || 'public'; render(); return; }
@@ -5703,6 +6371,23 @@
 
     document.addEventListener('change', function (e) {
       var t = e.target;
+      // v0.2.7: 🔔 할 일 알림 — 켜면 ‘언제 알릴까요?’가 보이고, 시간이 비어 있으면 안내를 띄웁니다
+      if (t && t.id === 'f-td-notify') {
+        var tnOn = !!t.checked;
+        var tnWhen = document.getElementById('td-notify-when');
+        if (tnWhen) tnWhen.classList.toggle('is-hidden', !tnOn);
+        var tnTime = document.getElementById('f-td-time');
+        var tnEmpty = document.getElementById('td-notify-empty');
+        if (tnEmpty) tnEmpty.classList.toggle('is-hidden', !(tnOn && !(tnTime && tnTime.value)));
+        if (tnOn) requestNotifyPermission();
+        return;
+      }
+      if (t && t.id === 'f-td-time') {
+        var tnE = document.getElementById('td-notify-empty');
+        var tnC = document.getElementById('f-td-notify');
+        if (tnE && tnC && tnC.checked) tnE.classList.toggle('is-hidden', !!t.value);
+        return;
+      }
       // 주님과의 약속 담기 시트: 카테고리를 바꾸면 ‘무엇을 담을까요?’ 목록을 새로 그려요
       if (t && t.name === 'category' && t.type === 'radio' && ui.sheet === 'promise') {
         var zone = document.getElementById('promise-item-zone');
@@ -5806,6 +6491,10 @@
     render();
     bindGlobal();
     startTicker();
+    watchHeaderHeight();
+    // v0.2.7: 🔔 할 일 알림 — 앱을 열자마자 한 번 확인하고, 열려 있는 동안 20초마다 확인합니다
+    checkTodoReminders();
+    startTodoReminderTicker();
     registerSW();
 
     // 첫 방문: 공동체(교회) 이름을 아직 안 정했으면 웰컴 설정 시트를 한 번 띄웁니다 (나중에 할게요 가능)

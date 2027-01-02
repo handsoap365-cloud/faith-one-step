@@ -427,10 +427,18 @@ create table if not exists public.personal_todos (
   memo       text not null default '' check (char_length(memo) <= 200),
   is_done    boolean not null default false,
   done_at    timestamptz,
+  -- v0.2.7: 🔔 할 일 알림 (앱이 열려 있을 때 정한 시각에 한 번 알려 줌)
+  notify          boolean not null default false,
+  notify_before   integer not null default 0 check (notify_before in (0, 10, 30)),
+  notified_key    text not null default '',
   is_sample  boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+-- v0.2.7: 이미 만든 personal_todos 표에도 알림 칸을 더합니다 (여러 번 실행해도 안전)
+alter table public.personal_todos add column if not exists notify boolean not null default false;
+alter table public.personal_todos add column if not exists notify_before integer not null default 0;
+alter table public.personal_todos add column if not exists notified_key text not null default '';
 
 -- 📝 나만의 메모장 (철저히 나만 보기)
 create table if not exists public.personal_notes (

@@ -122,7 +122,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
       radial-gradient(760px 400px at 100% 0%, #FDF1D8 0%, rgba(253, 241, 216, 0) 58%),
       var(--ivory);
     box-shadow: 0 30px 70px rgba(42, 68, 100, .16);
-    overflow: hidden;
+    overflow: visible;
+    overflow: clip; /* v0.2.7: overflow:hidden은 안쪽 sticky를 막아서 clip으로 (모서리 둥근 모양은 그대로) */
   }
 }
 
@@ -2703,4 +2704,347 @@ body.large-text .side-short { font-size: 16px; }
 @media (max-width: 359px) {
   .share-btn { font-size: 13.5px; padding: 8px 4px; }
   .cat-chip { padding: 8px 12px; font-size: 14px; }
+}
+
+/* =============================================================================
+   v0.2.7 — ⛪ 나의 예배 생활 이번 달 · 올해(1년) 보기 · 🔔 할 일 알림 · 📅 캘린더에 담기(.ics)
+   ============================================================================= */
+
+/* ---------- ⛪ 예배 생활: [이번 주] [이번 달] [올해] 전환 ---------- */
+.worship-card .worship-actions { margin-top: 6px; }
+.worship-card .wm { margin-top: 6px; }
+.ws-tabs {
+  display: flex;
+  gap: 3px;
+  margin-top: 5px;
+  padding: 2px;
+  border-radius: 12px;
+  background: #EDF4FB;
+  border: 1px solid #DCE9F6;
+}
+.ws-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+  white-space: nowrap;
+  transition: background .15s, color .15s, box-shadow .15s;
+}
+.ws-tab.is-active {
+  background: #FFFFFF;
+  color: var(--sky-700);
+  box-shadow: 0 2px 6px rgba(60, 110, 160, .14);
+}
+.ws-tab:active { transform: scale(.97); }
+
+/* 주간 매트릭스 머리줄 sticky — 홈 상단 헤더 바로 아래에 붙어요 (PC는 헤더가 없어 0px) */
+.wm-head {
+  position: sticky;
+  top: var(--ws-sticky-top, 0px);
+  z-index: 8;
+  isolation: isolate;
+}
+.wm-head::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -4px;
+  bottom: -5px;
+  z-index: -1;
+  border-radius: 10px;
+  background: #F8FBFF;
+  box-shadow: 0 6px 8px -6px rgba(70, 110, 150, .22);
+}
+
+/* ---------- ⛪ 이번 달: 달력 · 고른 날 요약 · 예배별 합계 ---------- */
+.ws-cal, .ws-year { margin-top: 8px; }
+.ws-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ws-nav-btn {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: var(--shadow-sm);
+}
+.ws-nav-btn:active { transform: scale(.95); }
+.ws-nav-title { font-size: 16px; font-weight: 800; color: var(--ink); letter-spacing: -.01em; }
+
+.ws-md-wd, .ws-md-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.ws-md-wd { margin-top: 6px; }
+.ws-md-wd span { text-align: center; font-size: 12px; font-weight: 800; color: var(--ink-3); }
+.ws-md-wd .is-sun { color: #C2575B; }
+.ws-md-wd .is-sat { color: var(--sky-700); }
+.ws-md-grid { margin-top: 4px; }
+.ws-md-blank { min-height: 44px; }
+.ws-md {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 3px 0 4px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  background: var(--paper-2);
+  color: var(--ink-2);
+  line-height: 1.1;
+  transition: transform .12s ease, background .15s, border-color .15s;
+}
+.ws-md:active { transform: scale(.94); }
+.ws-mdnum { font-size: 13.5px; font-weight: 800; }
+.ws-md.is-sun .ws-mdnum { color: #C2575B; }
+.ws-md.is-sat .ws-mdnum { color: var(--sky-700); }
+.ws-mdcnt { font-size: 11px; font-weight: 800; line-height: 1; margin-top: 1px; color: #C8443F; }
+.ws-mdcnt.is-many {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #F0B84B;
+  color: #fff;
+  font-size: 11px;
+}
+.ws-md.is-on { background: #FFF6DF; border-color: #EDCB7E; box-shadow: 0 0 0 3px rgba(240, 196, 110, .16); }
+.ws-md.ws-lv2 { background: #FFF0CE; }
+.ws-md.ws-lv3 { background: #FFE9B8; border-color: #E5B65C; }
+.ws-md.ws-lv4 { background: #FFE2A0; border-color: #DA9F3C; }
+.ws-md.is-today { box-shadow: inset 0 0 0 2px var(--sky-300); }
+.ws-md.is-sel { border-color: var(--sky-500); box-shadow: 0 0 0 3px rgba(110, 168, 220, .22); }
+.ws-md.is-future { background: transparent; border-style: dashed; opacity: .5; }
+.ws-md.is-future .ws-mdnum { color: #AEBAC7; }
+
+.ws-cal-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 7px; }
+.ws-hint { font-size: 12.5px; font-weight: 600; color: var(--ink-3); line-height: 1.4; }
+.ws-now-btn { min-height: 36px; padding: 5px 12px; font-size: 13px; }
+
+.ws-daybox {
+  margin-top: 8px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: #F3F9FF;
+  border: 1.5px solid var(--sky-200);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ws-daybox-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ws-daybox-date { font-size: 14px; font-weight: 800; color: var(--ink); }
+.ws-daybox-cnt { font-size: 12.5px; font-weight: 800; color: var(--sky-700); white-space: nowrap; }
+.ws-daychips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ws-wchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 6px 12px 6px 9px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: left;
+  transition: transform .12s ease, background .15s, border-color .15s;
+}
+.ws-wchip:active { transform: scale(.96); }
+.ws-wchip .ws-wmark { font-size: 15px; line-height: 1; color: #B7C3D0; }
+.ws-wchip .ws-wname { min-width: 0; overflow-wrap: anywhere; }
+.ws-wchip.is-on { background: #FFF3D9; border-color: #E7BE6B; color: var(--ink); }
+.ws-wchip.is-on .ws-wmark { color: #C8443F; }
+.ws-daybox-none { font-size: 13px; font-weight: 600; color: var(--ink-3); line-height: 1.45; }
+
+.ws-totals {
+  margin-top: 9px;
+  padding: 10px 11px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, .78);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ws-total-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ws-total-head strong { font-size: 14px; font-weight: 800; color: var(--ink); }
+.ws-total-sum { font-size: 13px; font-weight: 800; color: var(--gold-600); white-space: nowrap; }
+.ws-total-empty { font-size: 12.5px; font-weight: 600; color: var(--ink-3); line-height: 1.45; }
+.ws-trows { display: flex; flex-direction: column; gap: 6px; }
+.ws-trow { display: grid; grid-template-columns: minmax(46px, 40%) minmax(24px, 1fr) 42px; align-items: center; gap: 8px; }
+.ws-tname { font-size: 12.5px; font-weight: 800; color: var(--ink-2); line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; }
+.ws-tbar { display: block; height: 9px; border-radius: 999px; background: #EDF3F9; overflow: hidden; }
+.ws-tbar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #F7D98C 0%, #E9B949 100%); }
+.ws-tnum { font-size: 12.5px; font-weight: 800; color: var(--ink-2); text-align: right; white-space: nowrap; }
+
+/* ---------- ⛪ 올해(1년): 12달 한눈에 보기 ---------- */
+.ws-ygrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.ws-ym {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  min-height: 62px;
+  padding: 7px 8px 8px;
+  border-radius: 13px;
+  border: 1.5px solid var(--line);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  text-align: left;
+  transition: transform .12s ease, background .15s, border-color .15s;
+}
+.ws-ym:active { transform: scale(.96); }
+.ws-ym-name { font-size: 13px; font-weight: 800; color: var(--ink-2); line-height: 1.2; }
+.ws-ym-num { font-size: 16px; font-weight: 800; color: #AEBAC7; line-height: 1.15; }
+.ws-ym-unit { font-size: 10.5px; font-weight: 700; margin-left: 1px; }
+.ws-ym.is-on { background: #FFF6DF; border-color: #EDCB7E; }
+.ws-ym.is-on .ws-ym-num { color: #B4771A; }
+.ws-ym.ws-lv2 { background: #FFF0CE; }
+.ws-ym.ws-lv3 { background: #FFE9B8; border-color: #E5B65C; }
+.ws-ym.ws-lv4 { background: #FFE2A0; border-color: #DA9F3C; }
+.ws-ym.is-current { box-shadow: inset 0 0 0 2px var(--sky-300); }
+.ws-ym-bar { display: block; width: 100%; height: 5px; margin-top: auto; border-radius: 999px; background: rgba(180, 150, 90, .16); overflow: hidden; }
+.ws-ym-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #F2C868 0%, #D99A2E 100%); }
+.ws-ysum { margin-top: 9px; text-align: center; }
+.ws-ysum strong { font-size: 14.5px; font-weight: 800; color: var(--ink); }
+.ws-ysum-big { color: var(--gold-600); font-size: 16px; }
+
+/* ---------- ✅ 할 일: 🔔 알림 · 📅 캘린더에 담기 (.ics) ---------- */
+.todo-help-line { font-size: 12.5px; font-weight: 600; color: var(--ink-3); line-height: 1.5; margin: -4px 2px 0; }
+.todo-bell {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--paper-2);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.todo-bell.is-on { background: var(--gold-50); border-color: var(--gold-300); color: var(--gold-600); }
+.todo-bell:active { transform: scale(.96); }
+.todo-ics-btn { background: var(--sky-50); border-color: var(--sky-200); color: var(--sky-700); }
+
+.todo-nrow { gap: 7px; }
+.todo-nswitch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  padding: 6px 10px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--paper-2);
+  cursor: pointer;
+}
+.todo-nswitch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.tns-track { position: relative; flex: none; width: 48px; height: 28px; border-radius: 999px; background: #D7E0EA; transition: background .15s; }
+.tns-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(40, 70, 100, .22); transition: transform .15s; }
+.todo-nswitch input:checked + .tns-track { background: #E9B949; }
+.todo-nswitch input:checked + .tns-track::after { transform: translateX(20px); }
+.todo-nswitch input:focus-visible + .tns-track { outline: 3px solid var(--sky-300); outline-offset: 2px; }
+.tns-text { font-size: 15px; font-weight: 800; color: var(--ink-2); }
+.todo-notify-empty { padding: 8px 11px; border-radius: 12px; background: #FFF6E2; border: 1.5px dashed #E7BE6B; color: #8A5A10; font-size: 13.5px; font-weight: 800; line-height: 1.45; }
+.todo-notify-empty.is-hidden, .todo-notify-when.is-hidden { display: none; }
+.todo-notify-when { display: flex; flex-direction: column; gap: 6px; }
+.todo-notify-help { font-size: 13px; }
+
+/* ---------- 🔔 앱 안 할 일 알림 배너 ---------- */
+.todo-remind-root {
+  position: fixed;
+  top: calc(10px + var(--safe-t));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+  width: calc(100% - 24px);
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.todo-remind-banner {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 13px;
+  border-radius: 18px;
+  border: 1.5px solid #EBCB86;
+  background: linear-gradient(150deg, #FFFDF6 0%, #FFF4D8 100%);
+  box-shadow: 0 14px 34px rgba(120, 90, 30, .26);
+  animation: rise .24s ease both;
+}
+.trb-main { display: flex; align-items: flex-start; gap: 9px; }
+.trb-ico { flex: none; font-size: 20px; line-height: 1.2; }
+.trb-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.trb-text strong { font-size: 15.5px; font-weight: 800; color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+.trb-sub { font-size: 12.5px; font-weight: 700; color: var(--ink-3); line-height: 1.4; overflow-wrap: anywhere; }
+.trb-acts { display: flex; gap: 7px; justify-content: flex-end; }
+.trb-btn { min-height: 40px; padding: 6px 16px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--paper); font-size: 14px; font-weight: 800; color: var(--ink-2); }
+.trb-done { background: linear-gradient(135deg, #8FC9A0, #6FA37D); border-color: transparent; color: #fff; }
+.trb-close { background: var(--paper-2); }
+
+/* ---------- v0.2.7 큰 글씨 모드 ---------- */
+body.large-text .ws-tab { font-size: 15px; min-height: 38px; }
+body.large-text .ws-nav-title { font-size: 19px; }
+body.large-text .ws-md { min-height: 52px; }
+body.large-text .ws-mdnum { font-size: 16px; }
+body.large-text .ws-mdcnt { font-size: 13px; }
+body.large-text .ws-md-wd span { font-size: 14px; }
+body.large-text .ws-hint, body.large-text .ws-wchip, body.large-text .ws-tname, body.large-text .ws-tnum { font-size: 14.5px; }
+body.large-text .ws-wchip { min-height: 48px; }
+body.large-text .ws-ym { min-height: 72px; }
+body.large-text .ws-ym-name { font-size: 15px; }
+body.large-text .ws-ym-num { font-size: 18px; }
+body.large-text .ws-total-head strong { font-size: 16px; }
+body.large-text .ws-total-sum { font-size: 15px; }
+body.large-text .todo-bell { font-size: 14px; min-height: 38px; }
+body.large-text .todo-help-line { font-size: 14.5px; }
+body.large-text .tns-text { font-size: 17px; }
+body.large-text .trb-text strong { font-size: 17.5px; }
+body.large-text .ws-ysum strong { font-size: 17px; }
+body.large-text .ws-ysum-big { font-size: 19px; }
+
+@media (max-width: 359px) {
+  .ws-tab { font-size: 12.5px; padding: 3px; }
+  .ws-md-wd, .ws-md-grid { gap: 3px; }
+  .ws-mdnum { font-size: 12.5px; }
+  .ws-ym { padding: 6px 6px 7px; min-height: 58px; }
+  .ws-ym-name { font-size: 12px; }
+  .ws-ym-num { font-size: 14.5px; }
+  .ws-trow { grid-template-columns: minmax(42px, 38%) minmax(20px, 1fr) 36px; gap: 6px; }
+  .ws-tname, .ws-tnum { font-size: 11.5px; }
+  .todo-ics-btn { font-size: 12px; padding: 6px 9px; }
+  .ws-nav-btn { width: 36px; height: 36px; }
 }
