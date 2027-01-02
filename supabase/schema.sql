@@ -1,5 +1,5 @@
 -- =============================================================================
---  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.6)
+--  믿음 한 걸음 (매일 믿음의 걸음걸이) — Supabase(무료 요금제) 스키마 · Phase 2판 (v0.2.8)
 --  (멀티 교회 · 멀티 공동체 템플릿: 교회/모임마다 communities 행 하나로 완전히 분리)
 -- -----------------------------------------------------------------------------
 --  사용법
@@ -21,6 +21,8 @@
 --              personal_todos(✅ 나만의 할 일) · personal_notes(📝 나만의 메모장)
 --      └─ v0.2.5: community_posts(💬 나눔 글) · community_comments(댓글) · community_likes(🤍 공감) · community_reports(🚩 신고)
 --      └─ v0.2.6: bible_listen_logs(🎧 성경 듣기 기록 — 철저히 본인만 · 기존 bible_logs 는 그대로)
+--      └─ v0.2.8: personal_calendars(🗓️ 내 일정표 — 여러 개 · 이름·색) · personal_events(🗓️ 내 일정표의 일정)
+--              둘 다 철저히 본인만(🔒 나만 보기 · owner-only RLS). 기도 음성 녹음은 서버에 보내지 않고 휴대폰(IndexedDB)에만 저장합니다.
 --
 --  ⚠ 보안의 핵심은 아래 RLS(Row Level Security) 정책입니다.
 --     · '나만 보기(private)' 기도 제목은 본인만 읽을 수 있습니다.
@@ -39,6 +41,8 @@
 --       신고(community_reports)는 로그인한 성도라면 누구나 기록할 수 있습니다.
 --     · v0.2.6 성경 듣기(bible_listen_logs)는 기존 성경 읽기(bible_logs)와 똑같이 철저히 본인만 읽고 씁니다.
 --       (기존 bible_logs 표는 한 칸도 바꾸지 않아 그대로 호환됩니다)
+--     · v0.2.8 내 일정표(personal_calendars·personal_events)는 철저히 본인(user_id = auth.uid())만 읽고 씁니다.
+--       기도 음성 녹음은 서버로 보내지 않으므로(전송 0%) 이 스키마에 오디오 표가 없습니다.
 --     · 모든 글은 community_id 로 격리되어 다른 교회·공동체에서는 보이지 않습니다.
 --     · 초대코드 조회·공동체/목장 생성은 SECURITY DEFINER 함수로만 가능해서,
 --       초대코드 목록이 밖으로 새지 않습니다.
@@ -451,6 +455,32 @@ create table if not exists public.personal_notes (
   updated_at timestamptz not null default now()
 );
 
+-- ── v0.2.8 ────────────────────────────────────────────────────────────────
+-- 🗓️ 내 일정표 (철저히 나만 보기 · 여러 개) — 직장 · 학교 · 동아리처럼 이름과 색을 가진 개인 일정표
+create table if not exists public.personal_calendars (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  name       text not null check (char_length(trim(name)) between 1 and 20),
+  color      text not null default 'sky' check (color in ('sky','gold','sage','lavender','rose','peach','slate')),
+  is_sample  boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- 🗓️ 내 일정표의 일정 (철저히 나만 보기) — 일정표를 지우면 그 안의 일정도 함께 지워집니다
+create table if not exists public.personal_events (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  calendar_id uuid not null references public.personal_calendars(id) on delete cascade,
+  event_date  date not null,
+  event_time  text not null default '' check (event_time = '' or event_time ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
+  title       text not null check (char_length(trim(title)) between 1 and 60),
+  memo        text not null default '' check (char_length(memo) <= 200),
+  is_sample   boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
 -- ── v0.2.5 ────────────────────────────────────────────────────────────────
 -- 💬 나눔 · 커뮤니티 방 — 글 한 편마다 공개 범위를 가집니다.
 --   · public  : 로그인한 성도 누구나 읽기 (‘전체 공개’)
@@ -551,6 +581,10 @@ create index if not exists idx_community_likes_post    on public.community_likes
 create index if not exists idx_community_reports_post  on public.community_reports (post_id);
 -- v0.2.6
 create index if not exists idx_bible_listen_user_date  on public.bible_listen_logs (user_id, log_date desc);
+-- v0.2.8
+create index if not exists idx_personal_calendars_user on public.personal_calendars (user_id, created_at);
+create index if not exists idx_personal_events_cal_date  on public.personal_events (calendar_id, event_date, event_time);
+create index if not exists idx_personal_events_user_date on public.personal_events (user_id, event_date);
 
 -- -----------------------------------------------------------------------------
 -- 3. 도우미 함수 (SECURITY DEFINER = RLS 를 건너뛰고 '예/아니오'만 돌려줌)
@@ -927,6 +961,9 @@ alter table public.community_likes      enable row level security;
 alter table public.community_reports    enable row level security;
 -- v0.2.6
 alter table public.bible_listen_logs    enable row level security;
+-- v0.2.8
+alter table public.personal_calendars    enable row level security;
+alter table public.personal_events       enable row level security;
 
 -- -----------------------------------------------------------------------------
 -- 6. RLS 정책
@@ -1340,6 +1377,19 @@ create policy personal_notes_owner_all on public.personal_notes
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+-- ---------- v0.2.8: personal_calendars · personal_events — 철저히 본인만 (🗓️ 내 일정표 · 🔒 나만 보기) ----------
+drop policy if exists personal_calendars_owner_all on public.personal_calendars;
+create policy personal_calendars_owner_all on public.personal_calendars
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists personal_events_owner_all on public.personal_events;
+create policy personal_events_owner_all on public.personal_events
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
 -- -----------------------------------------------------------------------------
 -- 6-d. v0.2.5 RLS 정책 — 💬 나눔 · 커뮤니티 방
 -- -----------------------------------------------------------------------------
@@ -1493,6 +1543,11 @@ grant execute on function public.can_see_community_post(uuid) to authenticated;
 -- v0.2.6 표 확인 (RLS 켜짐 여부가 true 여야 합니다):
 --   select tablename, rowsecurity from pg_tables
 --   where schemaname = 'public' and tablename in ('bible_listen_logs')
+--   order by tablename;
+-- v0.2.8 표 확인 (RLS 켜짐 여부가 모두 true 여야 합니다):
+--   select tablename, rowsecurity from pg_tables
+--   where schemaname = 'public' and tablename in
+--     ('personal_calendars','personal_events')
 --   order by tablename;
 -- 2차 기도 응답 컬럼 확인:
 --   select column_name, data_type from information_schema.columns

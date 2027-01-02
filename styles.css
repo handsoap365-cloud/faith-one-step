@@ -3048,3 +3048,192 @@ body.large-text .ws-ysum-big { font-size: 19px; }
   .todo-ics-btn { font-size: 12px; padding: 6px 9px; }
   .ws-nav-btn { width: 36px; height: 36px; }
 }
+
+
+/* =====================================================================
+   v0.2.8 — ① 기도 타이머 버튼 한 줄 고정
+            ② 🎙️ 기도 음성 녹음 (IndexedDB · 🔒 나만 보기)
+            ③ 🗓️ 내 일정표 (여러 개 · 🔒 나만 보기)
+   ===================================================================== */
+
+/* ---------- ① 🙏 매일 기도 타이머 — 시작·저장·초기화가 한 줄에 깔끔하게 ---------- */
+.timer-controls { display: flex; gap: 8px; align-items: stretch; }
+.timer-controls .btn {
+  padding: 10px 6px;
+  font-size: 15.5px;
+  letter-spacing: -.02em;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 0 0 auto;
+}
+.timer-controls .btn-primary { flex: 1 1 auto; }
+.timer-controls .btn-ghost { min-width: 54px; }
+body.large-text .timer-controls .btn { font-size: 17px; padding: 12px 6px; min-height: 56px; }
+
+/* ---------- ② 🎙️ 기도 음성 녹음 ---------- */
+.voice-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: linear-gradient(160deg, #FFFFFF 0%, #FFF7F5 55%, #F4FAFF 100%);
+  border-color: #F3D9D4;
+}
+.voice-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #FFF6F2;
+  border: 1px solid #F4D9CF;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.55;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.voice-live { display: flex; align-items: center; gap: 10px; padding: 2px; }
+.voice-dot { flex: none; width: 14px; height: 14px; border-radius: 50%; background: #D9DEE5; }
+.voice-dot.is-on { background: #E0565B; box-shadow: 0 0 0 0 rgba(224, 86, 91, .55); animation: voicePulse 1.4s ease-out infinite; }
+.voice-dot.is-paused { background: #E7BE6B; }
+@keyframes voicePulse {
+  0% { box-shadow: 0 0 0 0 rgba(224, 86, 91, .5); }
+  70% { box-shadow: 0 0 0 12px rgba(224, 86, 91, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(224, 86, 91, 0); }
+}
+.voice-clock { font-size: 30px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.voice-state { margin-left: auto; font-size: 13.5px; font-weight: 700; color: var(--ink-3); text-align: right; }
+.voice-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.voice-controls .btn { flex: 1 1 100px; padding: 10px 8px; font-size: 15.5px; letter-spacing: -.02em; white-space: nowrap; min-width: 0; }
+.voice-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #FFF1F1;
+  border: 1px solid #F2CFD1;
+  color: #9E3B40;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.voice-review {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--paper);
+  border: 1.5px solid var(--sky-200);
+}
+.voice-review-lead { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--sky-700); line-height: 1.5; }
+.voice-audio { width: 100%; height: 42px; }
+.voice-list { display: flex; flex-direction: column; gap: 10px; }
+.voice-list-title { font-size: 16px; font-weight: 800; color: var(--ink); }
+.voice-list-title small { font-size: 13px; font-weight: 600; color: var(--ink-3); }
+.voice-list-empty { margin: 0; }
+.voice-item {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.voice-item-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 8px; }
+.voice-item-title { font-size: 16.5px; font-weight: 800; color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
+.voice-item-meta { font-size: 12.5px; font-weight: 700; color: var(--ink-3); }
+.voice-item-memo { font-size: 14.5px; color: var(--ink-2); line-height: 1.5; overflow-wrap: anywhere; }
+.voice-item-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+body.large-text .voice-note { font-size: 15.5px; }
+body.large-text .voice-clock { font-size: 34px; }
+body.large-text .voice-state { font-size: 15.5px; }
+body.large-text .voice-controls .btn { font-size: 17px; min-height: 56px; }
+body.large-text .voice-item-title { font-size: 19.5px; }
+body.large-text .voice-item-meta { font-size: 14.5px; }
+body.large-text .voice-item-memo { font-size: 17px; }
+
+/* ---------- ③ 🗓️ 내 일정표 (여러 개 · 🔒 나만 보기) ---------- */
+.dh-rose .dh-ico { background: var(--rose-100); }
+.cal-switch {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.cal-switch::-webkit-scrollbar { display: none; }
+.cal-tab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+}
+.cal-tab.is-active { background: var(--sky-100); border-color: var(--sky-300); color: var(--sky-700); }
+.cal-tab-add { border-style: dashed; color: var(--sky-700); background: var(--sky-50); }
+.cal-tab-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.pcal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pcal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--ivory-2);
+  border: 1.5px solid var(--line);
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.pcal-priv { font-size: 12.5px; font-weight: 700; color: var(--ink-3); white-space: nowrap; }
+.pcal-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.pcal-actions { display: flex; flex-direction: column; gap: 8px; }
+.pcal-tag { display: inline-flex; align-items: center; gap: 5px; }
+.pcal-empty-card { display: flex; flex-direction: column; gap: 12px; }
+.pcal-preset-row { display: flex; flex-wrap: wrap; gap: 7px; }
+.pcal-preset-chip {
+  min-height: 42px;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--paper-2);
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--ink-2);
+}
+.pcal-preset-chip:active { transform: scale(.96); }
+.pcal-swatches { display: flex; flex-wrap: wrap; gap: 10px; padding: 2px; }
+.pcal-swatch { position: relative; display: inline-flex; cursor: pointer; }
+.pcal-swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.pcal-swatch span { width: 38px; height: 38px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 2px var(--line); }
+.pcal-swatch input:checked + span { box-shadow: 0 0 0 3px var(--sky-500); }
+.pcal-swatch input:focus-visible + span { outline: 3px solid var(--sky-300); outline-offset: 2px; }
+.pcal-ev-cal { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--ink-2); }
+body.large-text .cal-tab { font-size: 16px; min-height: 50px; }
+body.large-text .pcal-pill { font-size: 16.5px; }
+body.large-text .pcal-priv { font-size: 14.5px; }
+body.large-text .pcal-preset-chip { font-size: 17px; min-height: 50px; }
+
+@media (max-width: 359px) {
+  .timer-controls { gap: 5px; }
+  .timer-controls .btn { font-size: 13.5px; padding: 10px 4px; }
+  .timer-controls .btn-ghost { min-width: 48px; }
+  body.large-text .timer-controls .btn { font-size: 14.5px; padding: 12px 4px; }
+  .voice-controls { gap: 6px; }
+  .voice-controls .btn { font-size: 14px; padding: 10px 6px; }
+  body.large-text .voice-controls .btn { font-size: 15px; }
+  .cal-tab { font-size: 13.5px; padding: 7px 11px; }
+  body.large-text .cal-tab { font-size: 14.5px; }
+}

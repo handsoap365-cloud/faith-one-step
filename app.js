@@ -41,6 +41,12 @@
        · 올해 12달 한눈에 보기(달을 누르면 그 달로) · 예배별 이번 달/올해 합계 · 주간 표 머리줄 sticky
      · ✅ 오늘 할 일 — 🔔 알림 켜기/끄기 · 알림 시각(정각/10분 전/30분 전) · 앱 안 알림 배너 + 브라우저 알림 + 작은 종소리
        · 📅 캘린더에 담기(.ics · VALARM) · 기기 알림은 앱이 열려 있을 때 동작
+   v0.2.8에서 더한 것 (하단 탭은 그대로 5개 · 휴대폰 화면은 그대로)
+     · 🙏 매일 기도 타이머 — ‘▶ 기도 시작 / 저장 / 초기화’ 버튼이 좁은 화면·큰 글씨에서도 한 줄로 깔끔하게
+     · 🎙️ 기도 음성 녹음 (🔒 나만 보기 · 0원 · 브라우저 안에서만) — MediaRecorder + IndexedDB 보관
+       · 녹음 시작/잠깐 멈춤/끝내기 · MM:SS 시계 · 빨간 점 · 제목·메모 · <audio> 듣기 · ⬇ 파일 저장 · 삭제
+     · 🗓️ 내 일정표 (🔒 나만 보기 · 여러 개) — 이름·색으로 일정표 추가/이름 바꾸기/삭제 · 월간 달력 · 일정 추가/고치기/삭제
+       · ⛪ 우리 교회 일정표 ↔ 내 일정표 전환 칩 · 📅 .ics 파일로 저장 · personal_calendars · personal_events
    ============================================================================ */
 (function () {
   'use strict';
@@ -61,7 +67,7 @@
     // 작은 모임 부르는 이름의 기본값 (설정에서 목장 / 구역 / 셀 / 소그룹 중 선택)
     defaultGroupLabel: '목장',
 
-    version: '0.2.7',
+    version: '0.2.8',
     phaseLabel: 'Phase 2',
     // 공개 주소 (공유 바의 링크 복사·밴드·페북에 쓰는 기본 주소 — 인터넷 주소로 열었을 때는 지금 주소를 그대로 씁니다)
     publicUrl: 'https://handsoap365-cloud.github.io/faith-one-step/',
@@ -101,7 +107,9 @@
     // ── v0.2.5 ──
     'community_posts', 'community_comments', 'community_likes', 'community_reports',
     // ── v0.2.6 ──
-    'bible_listen_logs'
+    'bible_listen_logs',
+    // ── v0.2.8 ──
+    'personal_calendars', 'personal_events'
   ];
 
   // 작은 모임을 부르는 이름 선택지 (설정·웰컴 화면에서 고름)
@@ -241,6 +249,25 @@
     { key: 'upcoming', label: '예정' },
     { key: 'done', label: '완료' }
   ];
+  // ── v0.2.8: 🗓️ 내 일정표 (🔒 나만 보기 · 여러 개) — 빠른 선택 이름·색과 색깔표 ──
+  var PCAL_PRESETS = [
+    { name: '직장', color: 'sky' }, { name: '사업', color: 'gold' }, { name: '학교', color: 'sage' },
+    { name: '수업', color: 'lavender' }, { name: '동아리', color: 'rose' }, { name: '가족', color: 'peach' }, { name: '기타', color: 'slate' }
+  ];
+  var PCAL_COLORS = [
+    { key: 'sky', label: '하늘색', hex: '#5E9FD8' }, { key: 'gold', label: '금색', hex: '#D9A441' },
+    { key: 'sage', label: '초록색', hex: '#6FA37D' }, { key: 'lavender', label: '라벤더', hex: '#8E7CC3' },
+    { key: 'rose', label: '장미색', hex: '#C2575B' }, { key: 'peach', label: '복숭아색', hex: '#E0895C' },
+    { key: 'slate', label: '회색', hex: '#74849A' }
+  ];
+  function pcalColor(key) {
+    for (var pcI = 0; pcI < PCAL_COLORS.length; pcI++) { if (PCAL_COLORS[pcI].key === key) return PCAL_COLORS[pcI]; }
+    return PCAL_COLORS[0];
+  }
+
+  // v0.2.8: 🎙️ 기도 음성 녹음 — 카드 안에 늘 함께 보여 주는 약속 문구
+  var VOICE_NOTE = '🔒 이 휴대폰 안에만 저장돼요 (서버 전송 0%). 화면이 켜져 있을 때 가장 안정적으로 녹음되며, 오래 간직하려면 [파일 저장]을 눌러 보관해 주세요.';
+
   // v0.2.5: 💬 나눔 · 커뮤니티 방 — 글의 갈래(선택 태그)와 공개 범위
   // v0.2.6: 🎁 무료 나눔 갈래를 더했습니다 (별도 방을 만들지 않고 같은 나눔방 안의 갈래 + 빠른 필터 칩)
   var FREE_SHARE_CAT = '🎁 무료 나눔';
@@ -1234,6 +1261,21 @@
       if (typeof cro.reason !== 'string') cro.reason = '';
       cro.is_sample = !!cro.is_sample;
     }
+    // v0.2.8: 🗓️ 내 일정표 · 내 일정 기본값
+    for (var pci = 0; pci < s.personal_calendars.length; pci++) {
+      var pcd = s.personal_calendars[pci];
+      if (typeof pcd.name !== 'string') pcd.name = '';
+      pcd.color = pcalColor(pcd.color).key;
+      pcd.is_sample = !!pcd.is_sample;
+    }
+    for (var pei = 0; pei < s.personal_events.length; pei++) {
+      var pev = s.personal_events[pei];
+      if (typeof pev.calendar_id !== 'string') pev.calendar_id = '';
+      if (typeof pev.event_time !== 'string') pev.event_time = '';
+      if (typeof pev.memo !== 'string') pev.memo = '';
+      if (typeof pev.title !== 'string') pev.title = '';
+      pev.is_sample = !!pev.is_sample;
+    }
     return s;
   }
 
@@ -1542,6 +1584,9 @@
       // ✅ 오늘 할 일 · 📝 나만의 메모장 — 철저히 🔒 나만 보기 (예시 없이 비워 둡니다)
       personal_todos: [],
       personal_notes: [],
+      // 🗓️ v0.2.8: 내 일정표 — 처음에는 비워 두고, 사용자가 직접 추가합니다 (🔒 나만 보기)
+      personal_calendars: [],
+      personal_events: [],
 
       /* ── v0.2.5 시드 ── */
       // 💬 나눔 · 커뮤니티 방 — 조용한 ‘예시’ 글 두 개 (전체 공개 1 + 예시 댓글 1 · 우리 목장 1)
@@ -1576,6 +1621,7 @@
     todoFilter: 'today',    // today | upcoming | done
     calMonth: '',           // 'YYYY-MM' (비어 있으면 이번 달)
     calSelectedDay: '',     // 'YYYY-MM-DD'
+    calKind: 'church',      // v0.2.8: 'church' | 내 일정표 id (여러 개)
     noteQuery: '',          // 메모 검색어
     // ── v0.2.5 ──
     communityScope: 'public', // public | mokjang | mine  (나눔 · 커뮤니티 필터)
@@ -2760,7 +2806,7 @@
   }
 
   function viewPrayer() {
-    var html = prayerTimerCard() + prayerTogetherCard() + prayerStatsCard();
+    var html = prayerTimerCard() + prayerVoiceCard() + prayerTogetherCard() + prayerStatsCard();
     html += '<div class="segmented is-four" role="tablist" aria-label="기도 제목 공개 범위">' +
       segBtn('private', '🔒 나만 보기') + segBtn('mokjang', '🏡 우리 ' + grpEsc()) + segBtn('public', '🌏 함께 기도') + segBtn('answered', '✨ 응답 보관함') +
     '</div>';
@@ -3548,6 +3594,19 @@
     return '이번 달 일정 ' + n + '개 · 달력 보기';
   }
 
+  // v0.2.8: 🗓️ 내 일정표 — 홈 ‘나의 하루 관리’의 한 줄 요약
+  function myCalSummary() {
+    var cals = myCalendars();
+    if (!cals.length) return '직장·학교·동아리 등 나만의 일정표 · 추가하기';
+    var mk = monthKey(today());
+    var n = 0;
+    cals.forEach(function (c) {
+      n += personalCalEvents(c.id).filter(function (e) { return monthKey(e.event_date) === mk; }).length;
+    });
+    var names = cals.map(function (c) { return c.name; });
+    return names.slice(0, 3).join(' · ') + (names.length > 3 ? ' 외 ' + (names.length - 3) + '개' : '') + ' · 이번 달 일정 ' + n + '개';
+  }
+
   function dayHubCard() {
     return '<section class="card dayhub-card" id="dayhub-card">' +
       '<div class="card-head"><h2>🧰 나의 하루 관리</h2><span>🔒 나만 보기</span></div>' +
@@ -3555,6 +3614,7 @@
         '<button type="button" class="dayhub-btn dh-sky" data-action="today-sub" data-sub="todos"><span class="dh-ico" aria-hidden="true">✅</span><span class="dh-text"><strong>오늘 할 일 · 일정</strong><span>' + esc(todoSummary()) + '</span></span><span class="dh-go" aria-hidden="true">›</span></button>' +
         '<button type="button" class="dayhub-btn dh-gold" data-action="today-sub" data-sub="notes"><span class="dh-ico" aria-hidden="true">📝</span><span class="dh-text"><strong>나만의 메모장</strong><span>' + esc(notesSummary()) + '</span></span><span class="dh-go" aria-hidden="true">›</span></button>' +
         '<button type="button" class="dayhub-btn dh-sage" data-action="today-sub" data-sub="calendar"><span class="dh-ico" aria-hidden="true">📅</span><span class="dh-text"><strong>우리 교회 일정표</strong><span>' + esc(calSummary()) + '</span></span><span class="dh-go" aria-hidden="true">›</span></button>' +
+        '<button type="button" class="dayhub-btn dh-rose" data-action="today-sub" data-sub="mycal"><span class="dh-ico" aria-hidden="true">🗓️</span><span class="dh-text"><strong>내 일정표</strong><span>' + esc(myCalSummary()) + '</span></span><span class="dh-go" aria-hidden="true">›</span></button>' +
       '</div>' +
     '</section>';
   }
@@ -3575,7 +3635,7 @@
   function viewTodaySub() {
     if (ui.todaySub === 'todos') return todosView();
     if (ui.todaySub === 'notes') return notesView();
-    if (ui.todaySub === 'calendar') return calendarView();
+    if (ui.todaySub === 'calendar' || ui.todaySub === 'mycal') return calendarView();
     if (ui.todaySub === 'community') return communityView();
     return viewToday();
   }
@@ -4127,9 +4187,201 @@
     return html;
   }
 
+  /* ===========================================================================
+     5-c-2. v0.2.8 — 🗓️ 내 일정표 (🔒 나만 보기 · 여러 개)
+        · ⛪ 우리 교회 일정표는 공동체 달력으로 그대로 두고,
+          나만의 일정표를 이름·색으로 여러 개 만들어 달력을 따로 씁니다.
+        · personal_calendars(일정표) · personal_events(일정) — 모두 user_id = 나만
+        · 월간 달력 · 일정 추가/고치기/삭제 · 📅 .ics 내보내기 · .ics는 그 일정표 전체
+     =========================================================================== */
+
+  function myCalendars() {
+    return (S.personal_calendars || []).filter(function (c) { return c.user_id === myId(); })
+      .slice().sort(function (a, b) { return String(a.created_at || '').localeCompare(String(b.created_at || '')); });
+  }
+
+  function findPersonalCal(id) {
+    var arr = S.personal_calendars || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+
+  function personalCalEvents(calId) {
+    return (S.personal_events || []).filter(function (e) { return e.user_id === myId() && e.calendar_id === calId; });
+  }
+
+  function findPersonalEvent(id) {
+    var arr = S.personal_events || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+
+  // 달력 위의 전환 칩: ⛪ 우리 교회 일정표 | 직장 | 학교 | … | ＋ 새 일정표
+  function calSwitcherHtml(activeId) {
+    var cals = myCalendars();
+    var out = '<div class="cal-switch" role="tablist" aria-label="일정표 고르기">';
+    out += '<button type="button" role="tab" aria-selected="' + (activeId === 'church' ? 'true' : 'false') + '" class="cal-tab' + (activeId === 'church' ? ' is-active' : '') + '" data-action="pcal-kind" data-kind="church">⛪ 우리 교회 일정표</button>';
+    cals.forEach(function (c) {
+      var col = pcalColor(c.color);
+      var on = activeId === c.id;
+      out += '<button type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" class="cal-tab' + (on ? ' is-active' : '') + '" data-action="pcal-kind" data-kind="' + esc(c.id) + '">' +
+        '<span class="cal-tab-dot" style="background:' + col.hex + '" aria-hidden="true"></span>' + esc(c.name) + '</button>';
+    });
+    out += '<button type="button" class="cal-tab cal-tab-add" data-action="open-sheet" data-sheet="personal_calendar">＋ 새 일정표</button>';
+    out += '</div>';
+    return out;
+  }
+
+  function pcalEventRow(e, cal) {
+    var col = pcalColor(cal.color);
+    return '<article class="cal-ev pcal-ev" data-event-id="' + esc(e.id) + '">' +
+      '<div class="cal-ev-top">' +
+        '<span class="cal-ev-date">📅 ' + esc(fmtMonthDayKo(e.event_date)) + '</span>' +
+        (e.event_time ? '<span class="cal-ev-time">🕘 ' + esc(e.event_time) + '</span>' : '') +
+        '<span class="cal-ev-scope pcal-tag"><span class="cal-tab-dot" style="background:' + col.hex + '" aria-hidden="true"></span>' + esc(cal.name) + ' · 🔒 나만 보기</span>' +
+      '</div>' +
+      '<h3 class="cal-ev-title">' + esc(e.title) + '</h3>' +
+      (e.memo ? '<p class="cal-ev-memo">' + esc(e.memo) + '</p>' : '') +
+      '<div class="cal-ev-acts">' +
+        '<button type="button" class="mini-btn" data-action="pcal-event-edit" data-id="' + esc(e.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="personal_events" data-id="' + esc(e.id) + '">삭제</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function pcalCalendarHtml(cal) {
+    prepCal();
+    var mk = calMonthStart();
+    var y = parseInt(mk.slice(0, 4), 10), mo = parseInt(mk.slice(5, 7), 10);
+    var col = pcalColor(cal.color);
+    var all = personalCalEvents(cal.id).slice().sort(calSort);
+    var monthEvents = all.filter(function (e) { return monthKey(e.event_date) === mk; });
+    var sel = (ui.calSelectedDay && monthKey(ui.calSelectedDay) === mk) ? ui.calSelectedDay : '';
+    var selEvents = sel ? monthEvents.filter(function (e) { return e.event_date === sel; }) : [];
+
+    var html = '<section class="card cal-card pcal-card" id="pcal-card">' +
+      '<div class="pcal-head">' +
+        '<span class="pcal-pill"><span class="cal-tab-dot" style="background:' + col.hex + '" aria-hidden="true"></span>' + esc(cal.name) + '</span>' +
+        '<span class="pcal-priv">🔒 나만 보기</span>' +
+      '</div>' +
+      '<div class="pcal-tools">' +
+        '<button type="button" class="mini-btn" data-action="pcal-edit" data-id="' + esc(cal.id) + '">✏️ 이름·색 바꾸기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="personal_calendars" data-id="' + esc(cal.id) + '">🗑 일정표 삭제</button>' +
+      '</div>' +
+      '<div class="cal-nav">' +
+        '<button type="button" class="cal-nav-btn" data-action="cal-nav" data-delta="-1" aria-label="이전 달">&lt;</button>' +
+        '<strong class="cal-title" id="pcal-title">' + y + '년 ' + mo + '월</strong>' +
+        '<button type="button" class="cal-nav-btn" data-action="cal-nav" data-delta="1" aria-label="다음 달">&gt;</button>' +
+      '</div>' +
+      '<div class="cal-wd-row" aria-hidden="true"><span class="is-sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="is-sat">토</span></div>' +
+      '<div class="cal-grid" role="group" aria-label="' + y + '년 ' + mo + '월 달력">' + calGridHtml(mk, monthEvents) + '</div>' +
+      '<div class="cal-foot">' +
+        '<span class="cal-legend"><span class="cal-dot is-on" aria-hidden="true">●</span> 일정이 있는 날</span>' +
+        '<button type="button" class="mini-btn cal-today-btn" data-action="cal-today">오늘로</button>' +
+      '</div>' +
+    '</section>';
+
+    html += '<div class="pcal-actions">' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="personal_event" data-cal="' + esc(cal.id) + '">＋ 일정 추가</button>' +
+      '<button type="button" class="btn btn-ghost btn-block" data-action="pcal-ics" data-id="' + esc(cal.id) + '">📅 .ics 파일로 저장 (이 일정표 전체)</button>' +
+    '</div>';
+
+    if (sel) {
+      html += '<section class="cal-day-sec">' +
+        '<h2 class="section-title">📌 ' + esc(fmtMonthDayKo(sel)) + ' 일정</h2>' +
+        (selEvents.length ? '<div class="cal-ev-list">' + selEvents.map(function (e) { return pcalEventRow(e, cal); }).join('') + '</div>'
+          : '<p class="cal-none">이 날에는 일정이 없어요. 위의 ‘＋ 일정 추가’로 더해 보세요.</p>') +
+      '</section>';
+    }
+
+    html += '<section class="cal-month-sec">' +
+      '<h2 class="section-title">🗓️ ' + mo + '월 전체 일정 <small class="cal-cnt">' + monthEvents.length + '개</small></h2>' +
+      (monthEvents.length ? '<div class="cal-ev-list">' + monthEvents.map(function (e) { return pcalEventRow(e, cal); }).join('') + '</div>'
+        : emptyBox('🗓️', '이 달에는 아직 일정이 없어요', '‘＋ 일정 추가’로 나만의 일정을 적어 보세요.')) +
+    '</section>';
+
+    return html;
+  }
+
+  function pcalEmptyHtml() {
+    return '<section class="card pcal-empty-card" id="pcal-empty">' +
+      emptyBox('🗓️', '아직 내 일정표가 없어요', '직장·학교·동아리처럼 나만의 일정표를 여러 개 만들어 쓸 수 있어요. 모두 🔒 나만 보기로 이 기기에만 저장돼요.') +
+      '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="personal_calendar">＋ 내 일정표 추가 (직장·학교·동아리 등)</button>' +
+    '</section>';
+  }
+
+  // 내 일정표를 .ics 파일(표준 iCalendar)로 내려받기 — 그 일정표의 모든 일정
+  function buildPersonalCalIcs(cal, events) {
+    var lines = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Faith One Step//My Calendar//KO',
+      'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:' + icsEscape(cal.name || '내 일정표')
+    ];
+    events.forEach(function (ev) {
+      var date = parseYmd(ev.event_date);
+      var evUid = 'pcal-' + String(ev.id || 'x').replace(/[^A-Za-z0-9_-]/g, '') + '@faith-one-step';
+      lines.push('BEGIN:VEVENT');
+      lines.push('UID:' + evUid);
+      lines.push('DTSTAMP:' + icsUtcStamp(new Date()));
+      if (ev.event_time) {
+        var hm = String(ev.event_time).split(':');
+        var hh = parseInt(hm[0], 10) || 0, mm = parseInt(hm[1], 10) || 0;
+        var st = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hh, mm, 0, 0);
+        var en = new Date(st.getTime() + 60 * 60000);
+        lines.push('DTSTART:' + icsLocalStamp(st));
+        lines.push('DTEND:' + icsLocalStamp(en));
+      } else {
+        var nd = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+        lines.push('DTSTART;VALUE=DATE:' + String(ev.event_date).replace(/-/g, ''));
+        lines.push('DTEND;VALUE=DATE:' + ymd(nd).replace(/-/g, ''));
+      }
+      lines.push('SUMMARY:' + icsEscape(ev.title || '일정'));
+      lines.push('DESCRIPTION:' + icsEscape((ev.memo ? ev.memo + '\n' : '') + '믿음 한 걸음 · 내 일정표(' + (cal.name || '') + ') · 🔒 나만 보기'));
+      lines.push('END:VEVENT');
+    });
+    lines.push('END:VCALENDAR');
+    var out = [];
+    for (var i = 0; i < lines.length; i++) out.push(icsFold(lines[i]));
+    return out.join('\r\n') + '\r\n';
+  }
+
+  function exportPersonalCalIcs(calId) {
+    var cal = findPersonalCal(calId);
+    if (!cal) { toast('일정표를 찾지 못했어요.'); return; }
+    var evs = personalCalEvents(cal.id).slice().sort(calSort);
+    try {
+      var text = buildPersonalCalIcs(cal, evs);
+      var blob = new Blob([text], { type: 'text/calendar;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var safeName = String(cal.name || '내일정표').replace(/[\\/:*?"<>|;,\s]+/g, '_').slice(0, 24) || '내일정표';
+      var fname = '믿음한걸음_내일정표_' + safeName + '.ics';
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = fname;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) { /* ignore */ } }, 600);
+      toast(evs.length ? ('📅 ‘' + cal.name + '’ 일정 ' + evs.length + '개를 .ics 파일로 만들었어요.') : '아직 저장된 일정이 없어 빈 .ics 파일을 만들었어요.');
+    } catch (e) {
+      toast('캘린더 파일을 만들지 못했어요. 다시 시도해 주세요.');
+    }
+  }
+
   function calendarView() {
+    if (ui.todaySub === 'mycal') {
+      var persons = myCalendars();
+      var active = persons.filter(function (c) { return c.id === ui.calKind; })[0] || persons[0] || null;
+      ui.calKind = active ? active.id : '';
+      var myHtml = subviewHead('🗓️ 내 일정표');
+      myHtml += '<p class="subview-sub">내가 만든 일정표만 모아 보여요. 모두 <b>🔒 나만 보기</b>라 이 휴대폰(기기)에만 저장돼요.</p>';
+      myHtml += calSwitcherHtml(active ? active.id : '');
+      if (!active) return myHtml + pcalEmptyHtml();
+      return myHtml + pcalCalendarHtml(active);
+    }
+    ui.calKind = 'church';
     var html = subviewHead('📅 우리 교회 일정표');
     html += '<p class="subview-sub">우리 교회 전체 일정과 우리 ' + grpEsc() + ' 일정을 함께 봐요. 일정이 있는 날에는 달력에 점(●)이 찍혀요.</p>';
+    html += calSwitcherHtml('church');
     html += churchCalendarHtml();
     return html;
   }
@@ -4401,6 +4653,9 @@
     if (type === 'church_event') return (ui.sheetCtx && ui.sheetCtx.id) ? '📅 일정 고치기' : '📅 일정 추가';
     if (type === 'personal_todo') return (ui.sheetCtx && ui.sheetCtx.id) ? '✅ 할 일 고치기' : '✅ 할 일 추가';
     if (type === 'personal_note') return (ui.sheetCtx && ui.sheetCtx.id) ? '📝 메모 고치기' : '📝 새 메모';
+    // ── v0.2.8 ──
+    if (type === 'personal_calendar') return (ui.sheetCtx && ui.sheetCtx.id) ? '🗓️ 일정표 이름·색 바꾸기' : '🗓️ 새 일정표 추가';
+    if (type === 'personal_event') return (ui.sheetCtx && ui.sheetCtx.id) ? '🗓️ 일정 고치기' : '🗓️ 일정 추가';
     // ── v0.2.5 ──
     if (type === 'community_post') return (ui.sheetCtx && ui.sheetCtx.id) ? '💬 글 고치기' : '💬 글 쓰기';
     if (type === 'community') {
@@ -4429,6 +4684,9 @@
     if (type === 'church_event') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '일정 추가';
     if (type === 'personal_todo') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '할 일 추가';
     if (type === 'personal_note') return '메모 저장';
+    // ── v0.2.8 ──
+    if (type === 'personal_calendar') return (ui.sheetCtx && ui.sheetCtx.id) ? '바꾸기 저장' : '일정표 추가';
+    if (type === 'personal_event') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '일정 추가';
     // ── v0.2.5 ──
     if (type === 'community_post') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '올리기';
     if (type === 'community') {
@@ -4725,6 +4983,43 @@
       '<p class="form-help">🛡️ 계좌번호·헌금 안내 문구는 일정에 적을 수 없어요. 날짜와 장소만 알려 주세요.</p>';
   }
 
+  // 🗓️ v0.2.8: 내 일정표 추가 / 이름·색 바꾸기 (🔒 나만 보기)
+  function personalCalendarFields(ctx) {
+    var c = ctx.id ? findPersonalCal(ctx.id) : null;
+    var curColor = c ? pcalColor(c.color).key : 'sky';
+    var presets = PCAL_PRESETS.map(function (p) {
+      return '<button type="button" class="pcal-preset-chip" data-action="pcal-preset" data-name="' + esc(p.name) + '" data-color="' + esc(p.color) + '">' + esc(p.name) + '</button>';
+    }).join('');
+    var colors = PCAL_COLORS.map(function (col) {
+      return '<label class="pcal-swatch" aria-label="' + esc(col.label) + '"><input type="radio" name="color" value="' + esc(col.key) + '"' + (col.key === curColor ? ' checked' : '') + '><span style="background:' + col.hex + '"></span></label>';
+    }).join('');
+    return '<div class="form-row"><span class="form-label">빠른 선택 <span class="opt">(이름과 색이 함께 채워져요)</span></span>' +
+        '<div class="pcal-preset-row" role="group" aria-label="일정표 빠른 선택">' + presets + '</div></div>' +
+      '<div class="form-row"><label class="form-label" for="f-pc-name">일정표 이름 (필수)</label>' +
+        '<input class="form-input" id="f-pc-name" type="text" name="name" maxlength="20" placeholder="예) 직장 · 학교 · 동아리" value="' + esc(c ? c.name : '') + '"></div>' +
+      '<div class="form-row"><span class="form-label">색깔</span>' +
+        '<div class="pcal-swatches" role="radiogroup" aria-label="일정표 색깔">' + colors + '</div></div>' +
+      '<p class="form-help">🔒 내 일정표는 모두 <b>나만 보기</b>예요. 이 기기에만 저장되고 다른 사람은 볼 수 없어요.</p>';
+  }
+
+  // 🗓️ v0.2.8: 내 일정표의 일정 추가 / 고치기 (🔒 나만 보기)
+  function personalEventFields(ctx) {
+    var ev = ctx.id ? findPersonalEvent(ctx.id) : null;
+    var cal = findPersonalCal(ev ? ev.calendar_id : (ctx.calId || ui.calKind));
+    var defDate = ev ? ev.event_date : (ui.calSelectedDay || today());
+    var col = cal ? pcalColor(cal.color) : pcalColor('sky');
+    return (cal ? '<p class="pcal-ev-cal"><span class="cal-tab-dot" style="background:' + col.hex + '" aria-hidden="true"></span> <b>' + esc(cal.name) + '</b> · 🔒 나만 보기</p>' : '') +
+      '<div class="form-row"><label class="form-label" for="f-pe-date">날짜 (필수)</label>' +
+        '<input class="form-input" id="f-pe-date" type="date" name="event_date" value="' + esc(defDate) + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-pe-time">시간 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-pe-time" type="time" name="event_time" value="' + esc(ev ? (ev.event_time || '') : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-pe-title">일정 제목 (필수)</label>' +
+        '<input class="form-input" id="f-pe-title" type="text" name="title" maxlength="60" placeholder="예) 월요 회의 · 과제 마감 · 가족 모임" value="' + esc(ev ? ev.title : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-pe-memo">메모 · 장소 <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-pe-memo" name="memo" maxlength="200" placeholder="예) 3층 회의실 · 준비물 챙기기">' + esc(ev ? (ev.memo || '') : '') + '</textarea></div>' +
+      '<p class="form-help">🔒 이 일정은 ‘' + esc(cal ? cal.name : '내 일정표') + '’에만 저장돼요. 다른 사람에게는 보이지 않아요.</p>';
+  }
+
   // ✅ 할 일 추가 / 고치기 (🔒 나만 보기)
   function personalTodoFields(ctx) {
     var td = ctx.id ? findTodo(ctx.id) : null;
@@ -4828,6 +5123,9 @@
     if (type === 'church_event') return churchEventFields(ctx || {});
     if (type === 'personal_todo') return personalTodoFields(ctx || {});
     if (type === 'personal_note') return personalNoteFields(ctx || {});
+    // ── v0.2.8 ──
+    if (type === 'personal_calendar') return personalCalendarFields(ctx || {});
+    if (type === 'personal_event') return personalEventFields(ctx || {});
     // ── v0.2.5 시트 ──
     if (type === 'community_post') return communityPostFields(ctx || {});
 
@@ -5482,6 +5780,77 @@
       return;
     }
 
+    if (type === 'personal_calendar') {
+      var pcName = val('name');
+      if (!pcName) throw new Error('일정표 이름을 적어 주세요. 예) 직장 · 학교 · 동아리');
+      if (pcName.length > 20) throw new Error('일정표 이름은 20자 이내로 적어 주세요.');
+      var pcColor = pcalColor(val('color')).key;
+      var pcCtx = ui.sheetCtx || {};
+      var pcNow = new Date().toISOString();
+      if (pcCtx.id) {
+        var pcRow = findPersonalCal(pcCtx.id);
+        if (!pcRow || pcRow.user_id !== myId()) throw new Error('내가 만든 일정표만 바꿀 수 있어요.');
+        await dbUpdate('personal_calendars', pcRow.id, { name: pcName, color: pcColor, updated_at: pcNow });
+        ui.calKind = pcRow.id;
+        ui.todaySub = 'mycal';
+        closeSheet(); render();
+        toast('🗓️ 일정표 이름을 바꿨어요: ‘' + pcName + '’');
+        return;
+      }
+      var pcDup = myCalendars().filter(function (c) { return c.name === pcName; })[0];
+      if (pcDup) throw new Error('같은 이름의 일정표가 이미 있어요. 다른 이름으로 지어 주세요.');
+      var pcSaved = await dbAdd('personal_calendars', {
+        id: uid('pcl'), user_id: myId(), name: pcName, color: pcColor,
+        is_sample: false, created_at: pcNow, updated_at: pcNow
+      });
+      ui.calKind = pcSaved.id;
+      ui.todaySub = 'mycal';
+      if (!ui.calMonth) ui.calMonth = monthKey(today());
+      if (!ui.calSelectedDay) ui.calSelectedDay = today();
+      closeSheet(); render();
+      toast('🗓️ ‘' + pcName + '’ 일정표를 추가했어요. 🔒 나만 보기로 저장돼요.');
+      return;
+    }
+
+    if (type === 'personal_event') {
+      var peDate = val('event_date');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(peDate)) throw new Error('날짜를 골라 주세요.');
+      var peTitle = val('title');
+      if (!peTitle) throw new Error('일정 제목을 적어 주세요. 예) 월요 회의 · 과제 마감');
+      if (peTitle.length > 60) throw new Error('일정 제목은 60자 이내로 적어 주세요.');
+      var peTime = val('event_time');
+      if (peTime && !/^\d{2}:\d{2}$/.test(peTime)) peTime = '';
+      var peMemo = val('memo').slice(0, 200);
+      var peCtx = ui.sheetCtx || {};
+      var peNow = new Date().toISOString();
+      if (peCtx.id) {
+        var peRow = findPersonalEvent(peCtx.id);
+        if (!peRow || peRow.user_id !== myId()) throw new Error('내가 적은 일정만 고칠 수 있어요.');
+        await dbUpdate('personal_events', peRow.id, {
+          event_date: peDate, event_time: peTime, title: peTitle, memo: peMemo, updated_at: peNow
+        });
+        ui.calMonth = peDate.slice(0, 7);
+        ui.calSelectedDay = peDate;
+        closeSheet(); render();
+        toast('🗓️ 일정을 고쳤어요.');
+        return;
+      }
+      var peCal = findPersonalCal(peCtx.calId || ui.calKind);
+      if (!peCal || peCal.user_id !== myId()) throw new Error('일정을 넣을 내 일정표를 먼저 골라 주세요.');
+      await dbAdd('personal_events', {
+        id: uid('pce'), user_id: myId(), calendar_id: peCal.id,
+        event_date: peDate, event_time: peTime, title: peTitle, memo: peMemo,
+        is_sample: false, created_at: peNow, updated_at: peNow
+      });
+      ui.calMonth = peDate.slice(0, 7);
+      ui.calSelectedDay = peDate;
+      ui.calKind = peCal.id;
+      ui.todaySub = 'mycal';
+      closeSheet(); render();
+      toast('🗓️ ‘' + peTitle + '’ 일정을 추가했어요.');
+      return;
+    }
+
     if (type === 'personal_todo') {
       var tdDate = val('todo_date');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(tdDate)) throw new Error('날짜를 골라 주세요.');
@@ -5711,6 +6080,7 @@
       study_links: '이 링크', mission_updates: '이 선교 소식', worship_links: '이 찬양 링크',
       promise_items: '이 주님과의 약속', gratitude_notes: '이 감사 한 줄', encouragement_notes: '이 응원 쪽지', stamp_logs: '이 도장',
       worship_items: '이 예배', church_events: '이 일정', personal_todos: '이 할 일', personal_notes: '이 메모',
+      personal_calendars: '이 일정표', personal_events: '이 일정',
       community_posts: '이 나눔 글', community_comments: '이 댓글', community_likes: '이 공감', community_reports: '이 신고'
     };
     var calm = {
@@ -5718,6 +6088,8 @@
       church_events: '이 일정을 지울까요?',
       personal_todos: '이 할 일을 지울까요?',
       personal_notes: '이 메모를 지울까요? 지운 메모는 되돌릴 수 없어요.',
+      personal_calendars: '이 일정표와 안에 있는 일정을 모두 지울까요? 지운 일정은 되돌릴 수 없어요.',
+      personal_events: '이 일정을 지울까요? 지운 일정은 되돌릴 수 없어요.',
       community_posts: '이 글을 지울까요? 달린 댓글과 공감도 함께 지워져요.',
       community_comments: '이 댓글을 지울까요? 지운 댓글은 되돌릴 수 없어요.'
     };
@@ -5746,6 +6118,12 @@
     if (collection === 'worship_items') {
       var wls = (S.worship_logs || []).filter(function (l) { return l.item_id === id; });
       for (i = 0; i < wls.length; i++) await dbRemove('worship_logs', wls[i].id);
+    }
+    // v0.2.8: 일정표를 지우면 그 안의 일정도 함께 정리
+    if (collection === 'personal_calendars') {
+      var pces = (S.personal_events || []).filter(function (e) { return e.calendar_id === id; });
+      for (i = 0; i < pces.length; i++) await dbRemove('personal_events', pces[i].id);
+      if (ui.calKind === id) ui.calKind = '';
     }
     if (collection === 'community_posts') {
       var ccs = (S.community_comments || []).filter(function (c) { return c.post_id === id; });
@@ -5996,6 +6374,463 @@
     toast('🙏 ' + fmtDuration(sec) + ' 기도를 저장했어요.');
   }
 
+  /* ---------- 🎙️ v0.2.8: 기도 음성 녹음 (🔒 나만 보기 · 0원 · 휴대폰 안에서만) ----------
+     · 브라우저의 MediaRecorder 로 녹음하고, 녹음 파일(Blob)은 IndexedDB 에 보관합니다.
+       (localStorage 는 5MB 라서 소리가 금방 넘칩니다 — IndexedDB 는 용량이 넓어요)
+     · 서버로 보내지 않습니다(전송 0%). 마이크를 거부하거나 받지 못해도 오류 없이 안내만 보여 줍니다. */
+
+  var VOICE_DB_NAME = 'mokjang_app_voice_v1';
+  var VOICE_STORE = 'voice_recordings';
+
+  var voice = {
+    state: 'idle',        // idle | recording | paused | finishing | review
+    startedAt: 0, accMs: 0, timerId: null,
+    recorder: null, stream: null, chunks: [], mime: '',
+    blob: null, draftUrl: '', draftTitle: '', draftMemo: '', draftDur: 0,
+    error: '', list: [], listLoaded: false, urls: {}
+  };
+
+  function voiceDefaultTitle() {
+    var d = new Date();
+    var h = d.getHours();
+    var ap = h < 12 ? '오전' : '오후';
+    var hh = h % 12; if (hh === 0) hh = 12;
+    return '기도 녹음 (' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + ap + ' ' + hh + ':' + pad2(d.getMinutes()) + ')';
+  }
+
+  function fmtVoiceWhen(iso) {
+    try {
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      var h = d.getHours();
+      var ap = h < 12 ? '오전' : '오후';
+      var hh = h % 12; if (hh === 0) hh = 12;
+      return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + ap + ' ' + hh + ':' + pad2(d.getMinutes());
+    } catch (e) { return ''; }
+  }
+
+  function voiceExt(mime) {
+    var m = String(mime || '').toLowerCase();
+    if (m.indexOf('mp4') >= 0) return 'm4a';
+    if (m.indexOf('ogg') >= 0) return 'ogg';
+    if (m.indexOf('mpeg') >= 0 || m.indexOf('mp3') >= 0) return 'mp3';
+    if (m.indexOf('wav') >= 0) return 'wav';
+    return 'webm';
+  }
+
+  function voiceSizeTxt(n) {
+    n = Number(n) || 0;
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + 'MB';
+    if (n >= 1024) return Math.round(n / 1024) + 'KB';
+    return n + 'B';
+  }
+
+  function voiceElapsedMs() {
+    return voice.accMs + ((voice.state === 'recording' && voice.startedAt) ? (Date.now() - voice.startedAt) : 0);
+  }
+
+  function voiceDbAvailable() { return typeof indexedDB !== 'undefined' && !!indexedDB; }
+
+  function voiceDbOpen() {
+    return new Promise(function (resolve, reject) {
+      if (!voiceDbAvailable()) { reject(new Error('NO_IDB')); return; }
+      var req;
+      try { req = indexedDB.open(VOICE_DB_NAME, 1); } catch (e) { reject(e); return; }
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains(VOICE_STORE)) db.createObjectStore(VOICE_STORE, { keyPath: 'id' });
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error('IDB_OPEN')); };
+      req.onblocked = function () { reject(new Error('IDB_BLOCKED')); };
+    });
+  }
+
+  function voiceDbPut(rec) {
+    return voiceDbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx;
+        try { tx = db.transaction(VOICE_STORE, 'readwrite'); } catch (e) { try { db.close(); } catch (e0) {} reject(e); return; }
+        tx.objectStore(VOICE_STORE).put(rec);
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(true); };
+        tx.onerror = function () { try { db.close(); } catch (e) {} reject(tx.error || new Error('IDB_PUT')); };
+        tx.onabort = function () { try { db.close(); } catch (e) {} reject(tx.error || new Error('IDB_ABORT')); };
+      });
+    });
+  }
+
+  function voiceDbAll() {
+    return voiceDbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx;
+        try { tx = db.transaction(VOICE_STORE, 'readonly'); } catch (e) { try { db.close(); } catch (e0) {} reject(e); return; }
+        var out = [];
+        var req = tx.objectStore(VOICE_STORE).openCursor();
+        req.onsuccess = function () {
+          var cur = req.result;
+          if (cur) { out.push(cur.value); cur.continue(); }
+          else { try { db.close(); } catch (e) {} resolve(out); }
+        };
+        req.onerror = function () { try { db.close(); } catch (e) {} reject(req.error || new Error('IDB_READ')); };
+      });
+    });
+  }
+
+  function voiceDbDelete(id) {
+    return voiceDbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx;
+        try { tx = db.transaction(VOICE_STORE, 'readwrite'); } catch (e) { try { db.close(); } catch (e0) {} reject(e); return; }
+        tx.objectStore(VOICE_STORE).delete(id);
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(true); };
+        tx.onerror = function () { try { db.close(); } catch (e) {} reject(tx.error || new Error('IDB_DEL')); };
+        tx.onabort = function () { try { db.close(); } catch (e) {} reject(tx.error || new Error('IDB_ABORT')); };
+      });
+    });
+  }
+
+  function voiceRevokeUrls() {
+    Object.keys(voice.urls).forEach(function (k) {
+      try { URL.revokeObjectURL(voice.urls[k]); } catch (e) { /* ignore */ }
+    });
+    voice.urls = {};
+  }
+
+  function voiceLoadList() {
+    if (!voiceDbAvailable()) { voice.listLoaded = true; voice.list = []; return Promise.resolve(); }
+    return voiceDbAll().then(function (rows) {
+      voiceRevokeUrls();
+      voice.list = rows.slice().sort(function (a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')); });
+      voice.list.forEach(function (r) {
+        try { if (r && r.blob) voice.urls[r.id] = URL.createObjectURL(r.blob); } catch (e) { /* ignore */ }
+      });
+      voice.listLoaded = true;
+      paintVoice();
+    }).catch(function () {
+      voice.listLoaded = true;
+      voice.list = [];
+      paintVoice();
+    });
+  }
+
+  function voiceListHtml() {
+    if (!voice.listLoaded) return '<p class="voice-list-empty muted-small">녹음한 기도를 불러오는 중이에요…</p>';
+    if (!voice.list.length) return '<p class="voice-list-empty muted-small">아직 저장한 녹음이 없어요. ‘● 녹음 시작’을 눌러 오늘의 기도를 담아 보세요.</p>';
+    var rows = voice.list.map(function (r) {
+      var url = voice.urls[r.id] || '';
+      return '<article class="voice-item" data-voice-id="' + esc(r.id) + '">' +
+        '<div class="voice-item-head"><h3 class="voice-item-title">' + esc(r.title || '기도 녹음') + '</h3>' +
+          '<span class="voice-item-meta">' + esc(fmtVoiceWhen(r.created_at)) + ' · ' + esc(fmtClock(r.duration_sec || 0)) + ' · ' + esc(voiceSizeTxt(r.size)) + '</span></div>' +
+        (r.memo ? '<p class="voice-item-memo">' + esc(r.memo) + '</p>' : '') +
+        '<audio class="voice-audio" controls preload="none" src="' + esc(url) + '"></audio>' +
+        '<div class="voice-item-acts">' +
+          '<button type="button" class="mini-btn" data-action="voice-download" data-id="' + esc(r.id) + '">⬇ 파일 저장</button>' +
+          '<button type="button" class="mini-btn is-danger" data-action="voice-del" data-id="' + esc(r.id) + '">삭제</button>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+    return '<div class="voice-list" id="voice-list"><h3 class="voice-list-title">🎧 저장한 기도 녹음 <small>' + voice.list.length + '개</small></h3>' + rows + '</div>';
+  }
+
+  function voiceReviewHtml() {
+    return '<div class="voice-review" id="voice-review">' +
+      '<p class="voice-review-lead">🎧 방금 녹음한 기도예요. 제목과 메모를 적고 <b>저장</b>을 눌러 주세요.</p>' +
+      (voice.draftUrl ? '<audio class="voice-audio" controls src="' + esc(voice.draftUrl) + '"></audio>' : '') +
+      '<div class="form-row"><label class="form-label" for="voice-title">제목 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="voice-title" type="text" maxlength="60" placeholder="예) 새벽 기도 · 가족을 위한 기도" value="' + esc(voice.draftTitle) + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="voice-memo">짧은 메모 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="voice-memo" type="text" maxlength="120" placeholder="예) 마음이 평안해진 기도" value="' + esc(voice.draftMemo) + '"></div>' +
+      '<div class="voice-controls">' +
+        '<button type="button" class="btn btn-primary" id="voice-save-btn" data-action="voice-save">💾 저장</button>' +
+        '<button type="button" class="btn btn-ghost" data-action="voice-download-draft">⬇ 파일 저장</button>' +
+        '<button type="button" class="btn btn-ghost" data-action="voice-discard">버리기</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function prayerVoiceCard() {
+    var st = voice.state;
+    var clock = fmtClock(Math.floor(voiceElapsedMs() / 1000));
+    var stateTxt = st === 'recording' ? '녹음 중…' : st === 'paused' ? '잠깐 멈춤' : st === 'review' ? '녹음 끝 · 저장해 주세요' : st === 'finishing' ? '녹음 마무리 중…' : '준비됨';
+    var dotCls = 'voice-dot' + (st === 'recording' ? ' is-on' : st === 'paused' ? ' is-paused' : '');
+    var busy = (st === 'recording' || st === 'paused');
+    return '<section class="card voice-card" id="voice-card">' +
+      '<div class="card-head"><h2>🎙️ 기도 음성 녹음</h2><span>🔒 나만 보기</span></div>' +
+      '<p class="voice-note">' + esc(VOICE_NOTE) + '</p>' +
+      '<div class="voice-live">' +
+        '<span class="' + dotCls + '" aria-hidden="true"></span>' +
+        '<span class="voice-clock" id="voice-clock">' + clock + '</span>' +
+        '<span class="voice-state" id="voice-state">' + stateTxt + '</span>' +
+      '</div>' +
+      '<div class="voice-controls">' +
+        '<button type="button" class="btn btn-primary" id="voice-toggle-btn" data-action="voice-toggle"' + (st === 'review' || st === 'finishing' ? ' disabled' : '') + '>' + (st === 'recording' ? '⏸ 잠깐 멈춤' : st === 'paused' ? '▶ 계속 녹음' : '● 녹음 시작') + '</button>' +
+        '<button type="button" class="btn btn-ghost" id="voice-stop-btn" data-action="voice-stop"' + (busy ? '' : ' disabled') + '>■ 녹음 끝내기</button>' +
+      '</div>' +
+      (voice.error ? '<p class="voice-error" id="voice-error" role="alert">' + esc(voice.error) + '</p>' : '') +
+      (st === 'review' && voice.blob ? voiceReviewHtml() : '') +
+      voiceListHtml() +
+    '</section>';
+  }
+
+  function paintVoice() {
+    var clock = document.getElementById('voice-clock');
+    if (!clock) return;
+    clock.textContent = fmtClock(Math.floor(voiceElapsedMs() / 1000));
+    var card = document.getElementById('voice-card');
+    var dot = card ? card.querySelector('.voice-dot') : null;
+    if (dot) {
+      dot.classList.toggle('is-on', voice.state === 'recording');
+      dot.classList.toggle('is-paused', voice.state === 'paused');
+    }
+  }
+
+  function voiceStartTicker() {
+    if (voice.timerId) return;
+    voice.timerId = setInterval(paintVoice, 250);
+  }
+
+  function voiceStopTicker() {
+    if (voice.timerId) { clearInterval(voice.timerId); voice.timerId = null; }
+  }
+
+  function voiceStopStream() {
+    try {
+      if (voice.stream && voice.stream.getTracks) {
+        voice.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { /* ignore */ } });
+      }
+    } catch (e) { /* ignore */ }
+    voice.stream = null;
+  }
+
+  function voicePickMime() {
+    var cands = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/m4a', 'audio/aac', 'audio/ogg;codecs=opus'];
+    try {
+      if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
+        for (var i = 0; i < cands.length; i++) {
+          if (MediaRecorder.isTypeSupported(cands[i])) return cands[i];
+        }
+      }
+    } catch (e) { /* ignore */ }
+    return '';
+  }
+
+  function voiceStart() {
+    voice.error = '';
+    var hasGum = !!(navigator && navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function');
+    if (!hasGum || typeof MediaRecorder === 'undefined') {
+      voice.error = '🎙️ 이 브라우저(또는 기기)에서는 녹음을 쓸 수 없어요. 크롬·엣지·사파리의 최신 버전에서 열어 주세요. 마이크가 없어도 기도 타이머와 글 기록은 그대로 쓸 수 있어요.';
+      render();
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      voice.stream = stream;
+      var mime = voicePickMime();
+      var rec = null;
+      try {
+        rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      } catch (e1) {
+        try { rec = new MediaRecorder(stream); } catch (e2) { rec = null; }
+      }
+      if (!rec) {
+        voiceStopStream();
+        voice.error = '🎙️ 이 기기에서는 녹음을 시작할 수 없어요. 잠시 뒤 다시 시도해 주세요.';
+        render();
+        return;
+      }
+      voice.recorder = rec;
+      voice.chunks = [];
+      voice.mime = rec.mimeType || mime || 'audio/webm';
+      rec.ondataavailable = function (ev) { if (ev && ev.data && ev.data.size) voice.chunks.push(ev.data); };
+      rec.onerror = function () {
+        voice.error = '🎙️ 녹음 중에 문제가 생겼어요. 다시 시도해 주세요.';
+        voiceStopNow();
+      };
+      rec.onstop = function () { voiceFinishRecording(); };
+      try {
+        rec.start();
+      } catch (e3) {
+        voice.recorder = null;
+        voiceStopStream();
+        voice.error = '🎙️ 녹음을 시작하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+        render();
+        return;
+      }
+      voice.state = 'recording';
+      voice.startedAt = Date.now();
+      voice.accMs = 0;
+      voiceStartTicker();
+      render();
+    }).catch(function (err) {
+      var nm = (err && err.name) || '';
+      if (nm === 'NotAllowedError' || nm === 'SecurityError' || nm === 'PermissionDeniedError') {
+        voice.error = '🎙️ 마이크 사용을 허락하지 않으셨어요. 주소창 옆의 마이크 허용을 켜고 다시 눌러 주세요. 허락하지 않으셔도 기도 타이머와 글 기록은 그대로 쓸 수 있어요.';
+      } else if (nm === 'NotFoundError' || nm === 'DevicesNotFoundError') {
+        voice.error = '🎙️ 이 기기에서 마이크를 찾지 못했어요. 마이크가 연결돼 있는지 확인해 주세요.';
+      } else {
+        voice.error = '🎙️ 마이크를 켜지 못했어요. 잠시 뒤 다시 시도해 주세요. (녹음 없이도 기도 타이머는 그대로 쓸 수 있어요)';
+      }
+      render();
+    });
+  }
+
+  function voiceToggle() {
+    if (voice.state === 'idle') { voiceStart(); return; }
+    if (voice.state === 'recording' && voice.recorder) {
+      try { voice.recorder.pause(); } catch (e) { /* ignore */ }
+      voice.accMs = voiceElapsedMs();
+      voice.startedAt = 0;
+      voice.state = 'paused';
+      render();
+      return;
+    }
+    if (voice.state === 'paused' && voice.recorder) {
+      try { voice.recorder.resume(); } catch (e) { /* ignore */ }
+      voice.startedAt = Date.now();
+      voice.state = 'recording';
+      render();
+    }
+  }
+
+  function voiceStop() {
+    if (voice.state !== 'recording' && voice.state !== 'paused') return;
+    voice.accMs = voiceElapsedMs();
+    voice.startedAt = 0;
+    voice.state = 'finishing';
+    render();
+    voiceStopNow();
+  }
+
+  function voiceStopNow() {
+    voiceStopTicker();
+    if (voice.recorder && voice.recorder.state !== 'inactive') {
+      try { voice.recorder.stop(); return; } catch (e) { /* fall through */ }
+    }
+    voiceFinishRecording();
+  }
+
+  function voiceFinishRecording() {
+    voiceStopTicker();
+    voiceStopStream();
+    var chunks = voice.chunks || [];
+    voice.chunks = [];
+    voice.recorder = null;
+    if (!chunks.length) {
+      voice.state = 'idle';
+      voice.blob = null;
+      voice.accMs = 0;
+      voice.error = '녹음된 소리가 없어요. 마이크 가까이에서 다시 한 번 시도해 주세요.';
+      render();
+      return;
+    }
+    var blob = new Blob(chunks, { type: voice.mime || 'audio/webm' });
+    if (voice.draftUrl) { try { URL.revokeObjectURL(voice.draftUrl); } catch (e) { /* ignore */ } }
+    voice.blob = blob;
+    voice.draftDur = Math.max(1, Math.round(voice.accMs / 1000));
+    try { voice.draftUrl = URL.createObjectURL(blob); } catch (e) { voice.draftUrl = ''; }
+    voice.draftTitle = voiceDefaultTitle();
+    voice.draftMemo = '';
+    voice.state = 'review';
+    render();
+  }
+
+  async function voiceSave() {
+    if (voice.state !== 'review' || !voice.blob) return;
+    var tEl = document.getElementById('voice-title');
+    var mEl = document.getElementById('voice-memo');
+    var title = tEl ? String(tEl.value || '').trim() : '';
+    var memo = mEl ? String(mEl.value || '').trim().slice(0, 120) : '';
+    if (!title) title = voice.draftTitle || voiceDefaultTitle();
+    var rec = {
+      id: uid('vr'), title: title, memo: memo,
+      mime: voice.blob.type || voice.mime || 'audio/webm',
+      size: voice.blob.size, duration_sec: voice.draftDur || 1,
+      created_at: new Date().toISOString(), blob: voice.blob
+    };
+    try {
+      await voiceDbPut(rec);
+    } catch (e) {
+      voice.error = '이 브라우저에는 녹음을 보관할 수 없어요(저장 공간 사용 불가). [⬇ 파일 저장]으로 파일을 내려받아 보관해 주세요.';
+      render();
+      return;
+    }
+    if (voice.draftUrl) { try { URL.revokeObjectURL(voice.draftUrl); } catch (e) { /* ignore */ } }
+    voice.draftUrl = '';
+    voice.blob = null;
+    voice.state = 'idle';
+    voice.accMs = 0;
+    voice.error = '';
+    await voiceLoadList();
+    render();
+    toast('🎙️ 기도 녹음을 저장했어요. 이 휴대폰 안에만 보관돼요.');
+  }
+
+  function voiceDiscard() {
+    if (voice.state !== 'review') return;
+    if (voice.draftUrl) { try { URL.revokeObjectURL(voice.draftUrl); } catch (e) { /* ignore */ } }
+    voice.draftUrl = '';
+    voice.blob = null;
+    voice.state = 'idle';
+    voice.accMs = 0;
+    voice.error = '';
+    render();
+    toast('녹음을 버렸어요. 다시 녹음할 수 있어요.');
+  }
+
+  function voiceFileName(rec) {
+    var base = String(rec.title || '기도녹음').replace(/[\\/:*?"<>|;,\s]+/g, '_').slice(0, 30) || '기도녹음';
+    return '믿음한걸음_기도녹음_' + base + '.' + voiceExt(rec.mime || (rec.blob && rec.blob.type));
+  }
+
+  function voiceTriggerDownload(blob, fname) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = fname;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) { /* ignore */ } }, 600);
+  }
+
+  function voiceDownload(id) {
+    var rec = null;
+    for (var i = 0; i < voice.list.length; i++) { if (voice.list[i].id === id) rec = voice.list[i]; }
+    if (!rec || !rec.blob) { toast('녹음을 찾지 못했어요.'); return; }
+    try {
+      voiceTriggerDownload(rec.blob, voiceFileName(rec));
+      toast('⬇ 녹음 파일을 저장했어요.');
+    } catch (e) {
+      toast('녹음 파일을 저장하지 못했어요. 다시 시도해 주세요.');
+    }
+  }
+
+  function voiceDownloadDraft() {
+    if (!voice.blob) return;
+    try {
+      voiceTriggerDownload(voice.blob, voiceFileName({ title: voice.draftTitle, mime: voice.blob.type || voice.mime, blob: voice.blob }));
+      toast('⬇ 녹음 파일을 저장했어요.');
+    } catch (e) {
+      toast('녹음 파일을 저장하지 못했어요. 다시 시도해 주세요.');
+    }
+  }
+
+  async function voiceDelete(id) {
+    var rec = null;
+    for (var i = 0; i < voice.list.length; i++) { if (voice.list[i].id === id) rec = voice.list[i]; }
+    if (!rec) return;
+    if (!window.confirm('‘' + (rec.title || '기도 녹음') + '’ 녹음을 지울까요? 지운 녹음은 되돌릴 수 없어요.')) return;
+    try {
+      await voiceDbDelete(id);
+    } catch (e) {
+      toast('녹음을 지우지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+    if (voice.urls[id]) { try { URL.revokeObjectURL(voice.urls[id]); } catch (e) { /* ignore */ } delete voice.urls[id]; }
+    voice.list = voice.list.filter(function (r) { return r.id !== id; });
+    render();
+    toast('녹음을 지웠어요.');
+  }
+
   function chime() {
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
@@ -6119,7 +6954,7 @@
     }
     var sideLarge = document.getElementById('side-large-btn');
     if (sideLarge) sideLarge.setAttribute('aria-pressed', Prefs.data.large_text ? 'true' : 'false');
-    if (ui.tab === 'prayer') paintTimer();
+    if (ui.tab === 'prayer') { paintTimer(); paintVoice(); }
     if (ui.tab === 'today' && ui.todaySub === 'notes') filterNoteList();
     syncStickyTop();
   }
@@ -6158,7 +6993,8 @@
           mode: el.getAttribute('data-mode') || undefined,
           welcome: el.getAttribute('data-welcome') || undefined,
           id: el.getAttribute('data-id') || undefined,
-          from: el.getAttribute('data-from') || undefined
+          from: el.getAttribute('data-from') || undefined,
+          calId: el.getAttribute('data-cal') || undefined
         });
         return;
       }
@@ -6277,6 +7113,36 @@
       if (action === 'cal-day') { ui.calSelectedDay = el.getAttribute('data-date'); render(); return; }
       if (action === 'cal-today') { ui.calMonth = monthKey(today()); ui.calSelectedDay = today(); render(); return; }
       if (action === 'church-event-edit') { openSheet('church_event', { id: el.getAttribute('data-id') }); return; }
+      // ── v0.2.8: 🗓️ 내 일정표 ──
+      if (action === 'pcal-kind') {
+        var pkKind = el.getAttribute('data-kind') || 'church';
+        ui.calKind = pkKind;
+        ui.todaySub = (pkKind === 'church') ? 'calendar' : 'mycal';
+        if (pkKind !== 'church') prepCal();
+        render();
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (action === 'pcal-edit') { openSheet('personal_calendar', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'pcal-event-edit') { openSheet('personal_event', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'pcal-ics') { e.preventDefault(); exportPersonalCalIcs(el.getAttribute('data-id')); return; }
+      if (action === 'pcal-preset') {
+        var pkName = el.getAttribute('data-name') || '';
+        var pkColor = el.getAttribute('data-color') || 'sky';
+        var pkInput = document.getElementById('f-pc-name');
+        if (pkInput) pkInput.value = pkName;
+        var pkRadios = document.querySelectorAll('#sheet-root input[name="color"]');
+        for (var pkR = 0; pkR < pkRadios.length; pkR++) pkRadios[pkR].checked = (pkRadios[pkR].value === pkColor);
+        return;
+      }
+      // ── v0.2.8: 🎙️ 기도 음성 녹음 ──
+      if (action === 'voice-toggle') { e.preventDefault(); voiceToggle(); return; }
+      if (action === 'voice-stop') { e.preventDefault(); voiceStop(); return; }
+      if (action === 'voice-save') { e.preventDefault(); run(voiceSave); return; }
+      if (action === 'voice-discard') { e.preventDefault(); voiceDiscard(); return; }
+      if (action === 'voice-download') { e.preventDefault(); voiceDownload(el.getAttribute('data-id')); return; }
+      if (action === 'voice-download-draft') { e.preventDefault(); voiceDownloadDraft(); return; }
+      if (action === 'voice-del') { e.preventDefault(); run(function () { return voiceDelete(el.getAttribute('data-id')); }); return; }
       if (action === 'todo-filter') { ui.todoFilter = el.getAttribute('data-f') || 'today'; render(); return; }
       if (action === 'todo-toggle') { run(function () { return toggleTodo(el.getAttribute('data-id')); }); return; }
       if (action === 'todo-edit') { openSheet('personal_todo', { id: el.getAttribute('data-id') }); return; }
@@ -6495,6 +7361,8 @@
     // v0.2.7: 🔔 할 일 알림 — 앱을 열자마자 한 번 확인하고, 열려 있는 동안 20초마다 확인합니다
     checkTodoReminders();
     startTodoReminderTicker();
+    // v0.2.8: 🎙️ 기도 음성 녹음 목록 불러오기 (IndexedDB)
+    voiceLoadList();
     registerSW();
 
     // 첫 방문: 공동체(교회) 이름을 아직 안 정했으면 웰컴 설정 시트를 한 번 띄웁니다 (나중에 할게요 가능)
