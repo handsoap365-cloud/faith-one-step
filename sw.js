@@ -1,5 +1,5 @@
 /* =============================================================================
-   믿음 한 걸음 — 서비스 워커 (오프라인 캐시 + 새 버전 즉시 반영)  ·  Phase 2 v0.3.0
+   믿음 한 걸음 — 서비스 워커 (오프라인 캐시 + 새 버전 즉시 반영)  ·  Phase 2 v0.3.1
    - 페이지(index.html)와 핵심 코드(app.js · styles.css · manifest.json)는
      **네트워크 먼저(network-first)**: 인터넷이 되면 서버에서 늘 새 파일을 받아
      (브라우저 HTTP 캐시도 거치지 않도록 cache: 'no-store') 바로 보여 주고,
@@ -12,13 +12,14 @@
    파일을 고친 뒤에는 CACHE_NAME 과 APP_VERSION 의 버전을 올려 주세요.
    ============================================================================ */
 
-var CACHE_NAME = 'mokjang-app-v0.3.0';
-var APP_VERSION = '0.3.0';
+var CACHE_NAME = 'mokjang-app-v0.3.1';
+var APP_VERSION = '0.3.1';
 
 var APP_SHELL = [
   './',
   './index.html',
   './styles.css',
+  './supabase-config.js',
   './app.js',
   './manifest.json',
   './icon.svg',
@@ -28,7 +29,7 @@ var APP_SHELL = [
 ];
 
 // 늘 서버에서 새로 받아야 하는 핵심 코드 (network-first)
-var CORE_ASSET_RE = /\/(index\.html|app\.js|styles\.css|manifest\.json)$/;
+var CORE_ASSET_RE = /\/(index\.html|supabase-config\.js|app\.js|styles\.css|manifest\.json)$/;
 
 self.addEventListener('install', function (event) {
   event.waitUntil(

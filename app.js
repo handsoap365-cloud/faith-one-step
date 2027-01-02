@@ -69,6 +69,12 @@
      · 📋 이번 주 예배 순서표 — 모든 성도님께 보여요(홈 요약 카드 + 목장 탭 칩). 사회·인도 · 대표기도 · 설교자+본문 3칸(개역개정 ↗) · 성가대 찬양 · 반주 · 방송·음향 · 광고·특송·메모 · 📤 주보 순서 공유 · worship_orders
      · 🤝 모임 · 선교회 — 목장 탭 안에서 모임 종류 칩(목장·구역·셀·남선교회·여선교회·남전도회·여전도회·기타)으로 추가/이름 바꾸기/삭제 · fellowship_groups · 봉사부 당번 고르기에 자동 표시
      · 🔗 우리 교회 SNS 바로가기 — ⚙ 설정에 유튜브 · 카카오톡 · 밴드 · 페이스북 주소(선택) → 홈 맨 아래 아이콘 알약 바 + PC 사이드바 아래 · 설정한 것만 표시
+   v0.3.1에서 더한 것 (로그인 화면은 선택 · 앱을 쓰는 데 꼭 필요하지 않아요 · 체험 모드는 그대로)
+     · 🔑 카카오 · 구글 로그인 화면 (supabase-config.js 의 값 두 개를 채우면 바로 열림 · 비워 두면 체험 모드)
+       · ⚙ 설정 맨 위 ‘🔑 로그인 · 내 계정 동기화’ → 로그인 시트(카카오로 1초 시작 · 구글로 시작 · 로그인 없이 계속)
+       · 웰컴 시트 · 공동체(목장) 소개 화면의 조용한 ‘🔑 로그인 (선택)’ 알약
+       · supabase-config.js 에 주소·anon key 를 채우면 자동으로 Supabase 연결 모드(실시간 공유 + 로그인)
+         — 외부 라이브러리 없이 Supabase Auth PKCE(인증 코드) 방식 · 로그인 상태 변화는 화면에 바로 반영
    ============================================================================ */
 (function () {
   'use strict';
@@ -89,7 +95,7 @@
     // 작은 모임 부르는 이름의 기본값 (설정에서 목장 / 구역 / 셀 / 소그룹 중 선택)
     defaultGroupLabel: '목장',
 
-    version: '0.3.0',
+    version: '0.3.1',
     phaseLabel: 'Phase 2',
     // 공개 주소 (공유 바의 링크 복사·밴드·페북에 쓰는 기본 주소 — 인터넷 주소로 열었을 때는 지금 주소를 그대로 씁니다)
     publicUrl: 'https://handsoap365-cloud.github.io/faith-one-step/',
@@ -1161,8 +1167,23 @@
     };
   }
 
+  // v0.3.1: supabase-config.js 에 실제 주소·anon key 를 채우면 그 값으로 바로 연결 모드가 됩니다.
+  //         비워 두면(지금) null → 아래 APP_CONFIG.storage 설정을 따르고, 그것도 비면 체험(로컬) 모드예요.
+  function fileSupabaseConfig() {
+    var raw = (typeof window !== 'undefined' && window.MOKJANG_SUPABASE_CONFIG) ? window.MOKJANG_SUPABASE_CONFIG : null;
+    if (!raw) return null;
+    var url = String(raw.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+    var key = String(raw.SUPABASE_ANON_KEY || '').trim();
+    if (/^https?:\/\/[^\s]+$/i.test(url) && key.length >= 20) {
+      return { supabaseUrl: url, supabaseAnonKey: key };
+    }
+    return null;
+  }
+
   function chooseStorage() {
     var c = APP_CONFIG.storage || {};
+    var f = fileSupabaseConfig();
+    if (f) return createSupabaseAdapter(f);
     if (c.driver === 'supabase' && c.supabaseUrl && c.supabaseAnonKey) {
       return createSupabaseAdapter(c);
     }
@@ -1170,6 +1191,9 @@
   }
 
   var Storage = chooseStorage();
+  // v0.3.1: 연결 모드(Supabase)로 켜졌는데 서버에 닿지 않을 때(오프라인 · 아직 준비 덜 됨)
+  //         → 오류 화면 대신 이 기기에만 저장하는 체험 모드로 조용히 이어서 엽니다.
+  var serverUnreachable = false;
 
   /* ---------- 기기 환경설정 (저장소 어댑터와 무관한 이 기기 설정) ---------- */
 
@@ -1919,6 +1943,10 @@
           : '<button type="button" class="badge badge-sky" data-action="open-sheet" data-sheet="community" data-mode="setup">⛪ ' + esc(sub) + ' · 설정하기</button>') +
         '<button type="button" class="badge badge-gold" data-action="tab" data-tab="mokjang">🏡 ' + (mk ? esc(mk.name) : grpEsc() + ' 미가입 · 참여하기') + '</button>' +
         '<button type="button" class="badge badge-sage large-toggle' + (Prefs.data.large_text ? ' is-on' : '') + '" id="btn-large-text" data-action="toggle-large-text" aria-pressed="' + (Prefs.data.large_text ? 'true' : 'false') + '">' + (Prefs.data.large_text ? '🔡 보통 글씨로' : '🔠 큰 글씨 모드') + '</button>' +
+        // v0.3.1: 로그인한 계정이 있을 때만 보이는 알약 (닉네임·이메일이 바로 바뀌어요)
+        (authState().user
+          ? '<button type="button" class="badge badge-gold account-chip" id="hero-account" data-action="open-sheet" data-sheet="login">🔑 ' + esc(authProviderLabel(authState().provider)) + ' · ' + esc(authNickname(authState().user) || authEmail(authState().user) || '내 계정') + '</button>'
+          : '') +
       '</div>' +
     '</section>';
 
@@ -3076,6 +3104,7 @@
       '<div class="banner-demo" style="text-align:left"><span aria-hidden="true">🧪</span><span>지금은 <strong>' + esc(APP_CONFIG.phaseLabel) + ' 데모 모드</strong>예요. 데모 초대코드 <code>' + esc(APP_CONFIG.demoInviteCode) + '</code> 로 예시 공동체의 ‘' + esc(demoMokjangName()) + '’에 참여해 볼 수 있어요.</span></div>' +
       '<button type="button" class="btn btn-primary btn-block" data-action="open-sheet" data-sheet="join">초대코드로 참여하기</button>' +
       '<button type="button" class="btn btn-secondary btn-block" data-action="open-sheet" data-sheet="create_mokjang">새 ' + esc(g) + ' 만들기</button>' +
+      loginPillHtml() +
       '<div class="share-block" id="mokjang-share"><h3 class="share-head">📤 ' + esc(APP_CONFIG.appName) + ' 초대하기</h3>' +
         shareCardHtml({ key: 'mokjang-intro', text: '매일 말씀·기도·나눔을 함께하는 무료 신앙 웹앱 ‘' + APP_CONFIG.appName + '’을 함께해요. ' + g + ' 식구들과 초대코드로 함께해요.' }) +
       '</div>' +
@@ -6856,6 +6885,197 @@
   }
 
   /* ===========================================================================
+     v0.3.1: 🔑 카카오 · 구글 로그인 (체험 모드 ↔ 연결 모드)
+     - supabase-config.js 의 supabaseUrl · supabaseAnonKey 가 비어 있으면 ‘체험 모드’예요:
+       버튼 모양은 그대로 보이지만 누르면 오류 대신 솔직한 안내만 보여 주고, 네트워크 요청은 하지 않아요.
+     - 값을 채우면 ‘연결 모드’가 되어 카카오 · 구글 로그인 버튼이 바로 열려요.
+     - 로그인은 선택이에요 — 로그인 없이도 이 기기에서 모든 기능을 그대로 쓸 수 있어요.
+     =========================================================================== */
+
+  var KAKAO_ICON_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#191919" d="M12 3C6.9 3 2.8 6.2 2.8 10.1c0 2.5 1.7 4.7 4.2 5.9l-1 3.5c-.1.4.3.7.7.5l4.1-2.5c.4.1.8.1 1.2.1 5.1 0 9.2-3.2 9.2-7.1S17.1 3 12 3z"/></svg>';
+  var GOOGLE_ICON_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#4285F4" d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.9h5.5c-.2 1.3-1 2.4-2.1 3.1v2.5h3.4c2-1.8 3-4.5 3-7.5z"/><path fill="#34A853" d="M12 22c2.8 0 5.2-.9 6.9-2.5l-3.4-2.5c-.9.6-2.1 1-3.5 1-2.7 0-5-1.8-5.8-4.3H2.7v2.6C4.4 19.6 8 22 12 22z"/><path fill="#FBBC05" d="M6.2 13.7c-.2-.6-.3-1.2-.3-1.7s.1-1.2.3-1.7V7.7H2.7C2 9 1.6 10.5 1.6 12s.4 3 1.1 4.3l3.5-2.6z"/><path fill="#EA4335" d="M12 5.9c1.5 0 2.9.5 3.9 1.5l2.9-2.9C17.1 2.9 14.8 2 12 2 8 2 4.4 4.4 2.7 7.7l3.5 2.6C7 7.8 9.3 5.9 12 5.9z"/></svg>';
+
+  function authApi() {
+    return (typeof window !== 'undefined' && window.MokjangAuth) ? window.MokjangAuth : null;
+  }
+
+  // 지금 로그인 상태 (체험 모드에서는 언제나 configured:false · user:null · 익명 게스트 세션은 로그인으로 치지 않아요)
+  function authState() {
+    var A = authApi();
+    var configured = !!(A && A.configured);
+    var session = null;
+    if (A) { try { session = A.loginSession ? A.loginSession() : A.getSession(); } catch (e) { session = null; } }
+    var user = (session && session.user) ? session.user : null;
+    var provider = '';
+    if (A && session) { try { provider = A.providerOf(session) || ''; } catch (e1) { provider = ''; } }
+    return { configured: configured, user: user, session: session, provider: provider, demo: !configured };
+  }
+
+  function authProviderLabel(p) {
+    var k = String(p || '').toLowerCase();
+    if (k === 'kakao') return '카카오';
+    if (k === 'google') return '구글';
+    return '계정';
+  }
+
+  function authNickname(user) {
+    var A = authApi();
+    if (!A || !user) return '';
+    try { return A.displayName(user) || ''; } catch (e) { return ''; }
+  }
+
+  function authEmail(user) {
+    var A = authApi();
+    if (!A || !user) return '';
+    try { return A.email(user) || ''; } catch (e) { return ''; }
+  }
+
+  // 로그인 시트 — 체험 모드에서도 버튼 모양은 그대로 보여 주고, 누르면 솔직한 안내만 보여요
+  function loginSheetHtml() {
+    return '<div class="sheet-backdrop" data-action="backdrop">' +
+      '<div class="sheet login-sheet" role="dialog" aria-modal="true" aria-labelledby="login-sheet-title">' +
+        '<div class="sheet-handle" aria-hidden="true"></div>' +
+        '<div class="sheet-head"><h2 class="sheet-title" id="login-sheet-title">🔑 로그인 · 내 계정 동기화</h2>' +
+          '<button type="button" class="sheet-close" data-action="close-sheet" aria-label="닫기">✕</button></div>' +
+        '<div class="sheet-body login-body">' + loginSheetBody() + '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function loginSheetBody() {
+    var st = authState();
+    if (st.user) {
+      var nm = authNickname(st.user) || '성도';
+      var em = authEmail(st.user);
+      var pv = authProviderLabel(st.provider);
+      var plogo = st.provider === 'google' ? GOOGLE_ICON_SVG : (st.provider === 'kakao' ? KAKAO_ICON_SVG : '🔑');
+      return '' +
+        '<div class="account-card is-on" id="login-account">' +
+          '<span class="account-avatar account-avatar-' + esc(st.provider || 'user') + '" aria-hidden="true">' + plogo + '</span>' +
+          '<div class="account-info">' +
+            '<span class="badge badge-sage account-badge" id="login-account-badge">✓ 로그인됨 · ' + esc(pv) + '</span>' +
+            '<strong class="account-name" id="login-account-name">' + esc(nm) + '님</strong>' +
+            (em ? '<span class="account-email" id="login-account-email">' + esc(em) + '</span>' : '') +
+          '</div>' +
+        '</div>' +
+        '<p class="form-help">이제 이 계정으로 여러 기기에서 이어서 쓸 수 있어요. 로그아웃해도 이 기기에 저장된 기록은 그대로 남아요.</p>' +
+        '<button type="button" class="btn btn-ghost btn-block" id="btn-auth-signout" data-action="auth-signout">로그아웃</button>' +
+        '<p class="muted-small login-note">🔒 로그인한 계정의 닉네임·이메일만 앱 안내에 보여요. 비밀번호는 앱이 보거나 저장하지 않아요.</p>';
+    }
+    var A = authApi();
+    var kakaoOn = st.demo || !!(A && A.providerEnabled('kakao'));
+    var googleOn = st.demo || !!(A && A.providerEnabled('google'));
+    var html = '';
+    if (serverUnreachable) {
+      // 연결 모드지만 서버에 닿지 않을 때(오프라인 · 준비 덜 됨) — 오류 대신 솔직한 안내
+      html += '<div class="login-status is-offline" id="login-status" role="status"><span class="login-status-ico" aria-hidden="true">📡</span><p><strong>지금은 서버에 연결이 어려워요.</strong> 인터넷이 연결되면 카카오·구글 로그인을 다시 시도할 수 있어요. 그동안에도 이 기기에서 모든 기능을 그대로 써요.</p></div>';
+    } else if (st.configured) {
+      html += '<div class="login-status is-live" id="login-status" role="status"><span class="login-status-ico" aria-hidden="true">🔑</span><p><strong>지금 로그인할 수 있어요.</strong> 카카오·구글 계정으로 시작하면 여러 기기에서 이어서 쓸 수 있어요.</p></div>';
+    } else {
+      html += '<div class="login-status is-demo" id="login-status" role="status"><span class="login-status-ico" aria-hidden="true">🌱</span><p><strong>현재 체험 모드예요.</strong> 실시간 공유·카카오 로그인 연결 준비가 끝나면 이 버튼이 바로 열려요!</p></div>';
+    }
+    var btnState = st.demo ? 'demo' : (serverUnreachable ? 'offline' : 'ready');
+    if (kakaoOn) {
+      html += '<button type="button" class="btn-oauth btn-kakao' + (st.demo ? ' is-idle' : '') + '" id="btn-login-kakao" data-action="auth-signin" data-provider="kakao" data-auth-state="' + btnState + '" aria-describedby="login-status">' +
+        '<span class="oauth-ico" aria-hidden="true">' + KAKAO_ICON_SVG + '</span><span>카카오로 1초 시작</span></button>';
+    }
+    if (googleOn) {
+      html += '<button type="button" class="btn-oauth btn-google' + (st.demo ? ' is-idle' : '') + '" id="btn-login-google" data-action="auth-signin" data-provider="google" data-auth-state="' + btnState + '" aria-describedby="login-status">' +
+        '<span class="oauth-ico" aria-hidden="true">' + GOOGLE_ICON_SVG + '</span><span>구글로 시작</span></button>';
+    }
+    if (!kakaoOn && !googleOn) {
+      html += '<p class="muted-small login-note">지금은 로그인 연결이 잠시 꺼져 있어요. 로그인 없이도 모든 기능을 그대로 쓸 수 있어요.</p>';
+    }
+    html += '<div class="login-or"><span>또는</span></div>';
+    html += '<button type="button" class="btn btn-ghost btn-block btn-login-guest" id="btn-login-guest" data-action="auth-guest">로그인 없이 이 기기에서만 계속 쓰기</button>';
+    html += '<p class="login-msg" id="login-msg" role="status" aria-live="polite"></p>';
+    html += '<p class="muted-small login-note">🔒 로그인은 꼭 필요할 때만 하셔도 돼요. 로그인 없이도 지금 있는 기능을 모두 쓸 수 있고, 기록은 이 기기에만 저장돼요.</p>';
+    return html;
+  }
+
+  // ⚙ 설정 맨 위 — 지금 로그인 상태를 한눈에 (체험 모드 / 연결 모드 / 로그인됨)
+  function accountBoxHtml() {
+    var st = authState();
+    if (st.user) {
+      var nm = authNickname(st.user) || authEmail(st.user) || '성도';
+      var em = authEmail(st.user);
+      return '<div class="account-box is-on" id="settings-account">' +
+        '<div class="account-box-main">' +
+          '<span class="account-box-cap">🔑 로그인 · 내 계정 동기화</span>' +
+          '<strong class="account-box-name" id="settings-account-name">' + esc(nm) + '님 · ' + esc(authProviderLabel(st.provider)) + ' 연결됨</strong>' +
+          (em ? '<span class="account-box-sub" id="settings-account-email">' + esc(em) + '</span>' : '') +
+        '</div>' +
+        '<button type="button" class="btn btn-secondary btn-small" data-action="open-sheet" data-sheet="login">내 계정</button>' +
+      '</div>';
+    }
+    return '<div class="account-box' + (st.configured ? (serverUnreachable ? ' is-offline' : ' is-live') : ' is-demo') + '" id="settings-account">' +
+      '<div class="account-box-main">' +
+        '<span class="account-box-cap">🔑 로그인 · 내 계정 동기화</span>' +
+        '<span class="account-box-sub" id="settings-account-sub">' + (st.configured ? (serverUnreachable ? '지금은 서버에 연결이 어려워 이 기기에만 저장하고 있어요.' : '카카오·구글 계정으로 로그인할 수 있어요.') : '지금은 체험 모드예요 — 이 기기에만 저장돼요.') + '</span>' +
+      '</div>' +
+      '<button type="button" class="btn btn-secondary btn-small" data-action="open-sheet" data-sheet="login">로그인</button>' +
+    '</div>';
+  }
+
+  // 웰컴 시트 · 공동체(목장) 소개 화면에 조용히 놓는 ‘로그인 (선택)’ 알약
+  function loginPillHtml(from) {
+    var st = authState();
+    var main = st.user
+      ? ('✓ ' + esc(authProviderLabel(st.provider)) + ' 계정 연결됨')
+      : '🔑 카카오·구글 로그인';
+    return '<button type="button" class="login-pill" data-action="open-sheet" data-sheet="login"' + (from ? ' data-from="' + esc(from) + '"' : '') + '>' +
+      '<span class="login-pill-main">' + main + ' <em>(선택)</em></span>' +
+      '<span class="login-pill-sub">여러 기기에서 이어 쓰기 · 로그인 없이도 모든 기능을 써요</span>' +
+    '</button>';
+  }
+
+  function authLoginMessage(msg) {
+    var el = document.getElementById('login-msg');
+    if (el) { el.textContent = msg || ''; el.classList.toggle('is-shown', !!msg); return; }
+    if (msg) toast(msg);
+  }
+
+  function handleAuthSignIn(provider) {
+    var p = String(provider || '').toLowerCase() === 'google' ? 'google' : 'kakao';
+    var A = authApi();
+    if (!A || !A.configured) {
+      // 체험 모드: 오류가 아니라 솔직한 안내만 (네트워크 요청 없음)
+      var stEl = document.getElementById('login-status');
+      if (stEl) { stEl.classList.remove('is-pulse'); void stEl.offsetWidth; stEl.classList.add('is-pulse'); }
+      toast('🌱 지금은 체험 모드예요. 실시간 공유·카카오 로그인 연결 준비가 끝나면 이 버튼이 바로 열려요!');
+      return;
+    }
+    if (!A.providerEnabled(p)) {
+      authLoginMessage('지금은 ‘' + authProviderLabel(p) + '’ 로그인이 꺼져 있어요. 다른 방법으로 시작해 주세요.');
+      return;
+    }
+    if (serverUnreachable) {
+      // 서버에 닿지 않을 때: 브라우저를 오류 페이지로 보내지 않고 조용히 안내만 해요
+      authLoginMessage('지금은 서버에 연결이 어려워요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.');
+      return;
+    }
+    Promise.resolve().then(function () { return A.signIn(p); }).then(function (r) {
+      if (r && r.ok) return;   // 브라우저가 카카오·구글 로그인 화면으로 이동해요
+      if (r && r.reason === 'demo') {
+        toast('🌱 지금은 체험 모드예요. 실시간 공유·카카오 로그인 연결 준비가 끝나면 이 버튼이 바로 열려요!');
+      } else if (r && r.reason === 'disabled') {
+        authLoginMessage('지금은 ‘' + authProviderLabel(p) + '’ 로그인이 꺼져 있어요.');
+      }
+    }).catch(function () {
+      authLoginMessage('로그인 화면을 열지 못했어요. 인터넷 연결을 확인한 뒤 다시 눌러 주세요.');
+    });
+  }
+
+  async function signOutAccount() {
+    var A = authApi();
+    if (A) { try { await A.signOut(); } catch (e1) { /* 인터넷이 끊겨도 이 기기에서는 로그아웃 */ } }
+    try { S = await Storage.loadAll(); } catch (e2) { /* ignore */ }
+    closeSheet();
+    render();
+    toast('👋 로그아웃했어요. 이 기기에서는 로그인 없이 계속 쓸 수 있어요.');
+  }
+
+  /* ===========================================================================
      6. 바텀 시트(입력 폼)
      =========================================================================== */
 
@@ -7004,11 +7224,14 @@
       Prefs.data.welcome_done = true;
       Prefs.save();
     }
+    // v0.3.1: 웰컴 시트에서 ‘🔑 로그인(선택)’으로 열었던 로그인 시트를 닫으면 웰컴 시트로 돌아와요
+    var backToWelcome = (ui.sheet === 'login' && ui.sheetCtx && ui.sheetCtx.from === 'welcome' && !community() && !authState().user);
     ui.sheet = null;
     ui.sheetCtx = {};
     renderSheet();
     document.body.style.overflow = '';
     document.body.classList.remove('has-sheet');
+    if (backToWelcome) openSheet('community', { mode: 'setup', welcome: '1' });
   }
 
   function renderSheet() {
@@ -7018,6 +7241,7 @@
     var type = ui.sheet;
     if (type === 'album') { root.innerHTML = albumSheetHtml(); return; }
     if (type === 'sermon_print') { root.innerHTML = sermonPrintHtml(ui.sheetCtx && ui.sheetCtx.id); return; }
+    if (type === 'login') { root.innerHTML = loginSheetHtml(); return; }
     var isWelcome = (type === 'community' && ui.sheetCtx && ui.sheetCtx.welcome);
     root.innerHTML = '<div class="sheet-backdrop" data-action="backdrop">' +
       '<form class="sheet" data-form="' + type + '" novalidate>' +
@@ -7634,7 +7858,8 @@
         '<div class="form-row"><label class="form-label" for="f-cm-web">우리 교회 홈페이지 주소 <span class="opt">(선택)</span></label>' +
           '<input class="form-input" id="f-cm-web" type="url" name="church_website_url" inputmode="url" maxlength="300" placeholder="https://www.우리교회.kr" value="' + esc(curCm ? (curCm.church_website_url || '') : '') + '">' +
           '<span class="form-help">https:// 또는 http:// 로 시작하는 주소만 저장돼요.</span></div>' +
-        '<p class="form-help">🛡️ 후원 계좌번호가 아니라 교회 공식 유튜브·홈페이지 주소만 넣어 주세요.</p>';
+        '<p class="form-help">🛡️ 후원 계좌번호가 아니라 교회 공식 유튜브·홈페이지 주소만 넣어 주세요.</p>' +
+        (welcome ? loginPillHtml('welcome') : '');
     }
 
     if (type === 'settings') {
@@ -7645,6 +7870,7 @@
       var cm0 = community();
       var g0 = grpEsc();
       return '' +
+        accountBoxHtml() +
         '<div class="form-row"><label class="form-label" for="f-se-name">내 이름</label>' +
           '<input class="form-input" id="f-se-name" type="text" name="display_name" maxlength="20" placeholder="예) 김은혜" value="' + esc(S.profile.display_name || '') + '">' +
           '<p class="form-help">' + g0 + '·기도 나눔에 이 이름이 보여요.</p></div>' +
@@ -10219,6 +10445,10 @@
       if (action === 'reset-demo') { resetDemo(); return; }
       if (action === 'install') { doInstall(); return; }
       if (action === 'dismiss-install') { Prefs.data.install_dismissed = true; Prefs.save(); render(); return; }
+      // ── v0.3.1: 🔑 카카오 · 구글 로그인 ──
+      if (action === 'auth-signin') { e.preventDefault(); handleAuthSignIn(el.getAttribute('data-provider')); return; }
+      if (action === 'auth-guest') { e.preventDefault(); closeSheet(); return; }
+      if (action === 'auth-signout') { e.preventDefault(); run(signOutAccount); return; }
     });
 
     document.addEventListener('submit', function (e) {
@@ -10394,17 +10624,44 @@
       if (savedTab && ['today', 'word', 'prayer', 'mokjang', 'mission'].indexOf(savedTab) >= 0) ui.tab = savedTab;
     } catch (e) { /* ignore */ }
 
+    // v0.3.1: 🔑 카카오·구글 로그인 결과로 돌아왔는지 확인하고, 저장된 로그인을 이어서 씁니다.
+    //           체험 모드(기본값)에서는 즉시 통과 — 네트워크 요청을 하지 않아요.
+    if (authApi() && authApi().configured) {
+      try { await authApi().init(); } catch (eAuth) { /* 로그인 처리에 실패해도 앱은 열려요 */ }
+    }
+    if (authApi()) {
+      // 로그인·로그아웃 상태가 바뀌면 화면(닉네임·이메일·계정 칩)에 바로 반영해요
+      authApi().onChange(function () {
+        if (ui.sheet === 'login') renderSheet();
+        else if (S && !ui.sheet) render();
+      });
+    }
+
     try {
       S = await Storage.loadAll();
     } catch (err) {
-      showBootError(err);
-      return;
+      // v0.3.1: Supabase 연결 모드인데 서버에 닿지 않거나(오프라인) 아직 준비가 덜 됐으면
+      //         오류 화면 대신 이 기기에만 저장하는 체험 모드로 조용히 이어서 열어요.
+      if (Storage && Storage.name === 'supabase') {
+        serverUnreachable = true;
+        Storage = createLocalAdapter();
+        try {
+          S = await Storage.loadAll();
+        } catch (err2) {
+          showBootError(err2);
+          return;
+        }
+      } else {
+        showBootError(err);
+        return;
+      }
     }
     // v0.2.9: 📚 목회자 모드 (이 기기 설정 그대로 반영)
     S.pastor_mode = pastorModeOn();
 
     render();
     bindGlobal();
+    if (serverUnreachable) toast('🌱 서버에 연결하지 못해 이 기기에만 저장하면서 열었어요.');
     startTicker();
     watchHeaderHeight();
     // v0.2.7: 🔔 할 일 알림 — 앱을 열자마자 한 번 확인하고, 열려 있는 동안 20초마다 확인합니다
