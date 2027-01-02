@@ -21,8 +21,8 @@
 --              personal_todos(✅ 나만의 할 일) · personal_notes(📝 나만의 메모장)
 --      └─ v0.2.5: community_posts(💬 나눔 글) · community_comments(댓글) · community_likes(🤍 공감) · community_reports(🚩 신고)
 --      └─ v0.2.6: bible_listen_logs(🎧 성경 듣기 기록 — 철저히 본인만 · 기존 bible_logs 는 그대로)
---      └─ v0.2.8: personal_calendars(🗓️ 내 일정표 — 여러 개 · 이름·색) · personal_events(🗓️ 내 일정표의 일정)
---              둘 다 철저히 본인만(🔒 나만 보기 · owner-only RLS). 기도 음성 녹음은 서버에 보내지 않고 휴대폰(IndexedDB)에만 저장합니다.
+--      └─ v0.2.9: pastor_sermons(📖 설교 준비·보관함) · pastor_visitations(🏠 심방 일지) · pastor_illustrations(💡 예화·묵상 창고)
+--              셋 다 철저히 본인만(🔒 나만 보기 · owner-only RLS). 목회자 모드(⚙ 설정)는 기기 설정이라 표가 없습니다.
 --
 --  ⚠ 보안의 핵심은 아래 RLS(Row Level Security) 정책입니다.
 --     · '나만 보기(private)' 기도 제목은 본인만 읽을 수 있습니다.
@@ -43,6 +43,8 @@
 --       (기존 bible_logs 표는 한 칸도 바꾸지 않아 그대로 호환됩니다)
 --     · v0.2.8 내 일정표(personal_calendars·personal_events)는 철저히 본인(user_id = auth.uid())만 읽고 씁니다.
 --       기도 음성 녹음은 서버로 보내지 않으므로(전송 0%) 이 스키마에 오디오 표가 없습니다.
+--     · v0.2.9 목사님 전용 도구함(pastor_sermons·pastor_visitations·pastor_illustrations)은 철저히 본인만 읽고 씁니다.
+--       설교 원고·심방 일지·예화는 다른 성도·다른 목회자에게 보이지 않습니다(🔒 나만 보기 · owner-only RLS).
 --     · 모든 글은 community_id 로 격리되어 다른 교회·공동체에서는 보이지 않습니다.
 --     · 초대코드 조회·공동체/목장 생성은 SECURITY DEFINER 함수로만 가능해서,
 --       초대코드 목록이 밖으로 새지 않습니다.
@@ -481,6 +483,60 @@ create table if not exists public.personal_events (
   updated_at  timestamptz not null default now()
 );
 
+-- ── v0.2.9 ────────────────────────────────────────────────────────────────
+-- 📖 설교 준비·보관함 (철저히 나만 보기) — 목회자 모드 도구함의 설교 기록
+create table if not exists public.pastor_sermons (
+  id             uuid primary key default gen_random_uuid(),
+  user_id        uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  sermon_date    date not null,
+  worship_type   text not null default '주일 오전' check (worship_type in ('주일 오전','주일 오후','수요','금요','새벽','심방·장례·결혼','기타')),
+  status         text not null default 'planned' check (status in ('planned','meditating','writing','done')),
+  series         text not null default '' check (char_length(series) <= 60),
+  title          text not null check (char_length(trim(title)) between 1 and 80),
+  book           text not null default '',                    -- 본문 책 (예: 마태복음) — 통계용
+  chapter        integer not null default 0,
+  verse          integer not null default 0,
+  book_end       text not null default '',
+  chapter_end    integer not null default 0,
+  verse_end      integer not null default 0,
+  scripture      text not null default '' check (char_length(scripture) <= 60),   -- 표기 (예: 마태복음 5:1–12)
+  message        text not null default '' check (char_length(message) <= 500),   -- 핵심 한 줄 메시지
+  outline        text not null default '' check (char_length(outline) <= 3000),  -- 개요 (대지 1·2·3)
+  illustration   text not null default '' check (char_length(illustration) <= 4000), -- 예화 · 적용
+  manuscript     text not null default '' check (char_length(manuscript) <= 20000), -- 설교 원고
+  is_sample      boolean not null default false,
+  created_at     timestamptz not null default now(),
+  updated_at     timestamptz not null default now()
+);
+
+-- 🏠 심방 일지 (철저히 나만 보기) — 성도님 개인 사연이 담기므로 본인만
+create table if not exists public.pastor_visitations (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  visit_date  date not null,
+  person      text not null check (char_length(trim(person)) between 1 and 40),
+  visit_type  text not null default '가정' check (visit_type in ('가정','병원','전화','카페','기타')),
+  notes       text not null default '' check (char_length(notes) <= 2000),
+  follow_date date,
+  follow_done boolean not null default false,
+  is_sample   boolean not null default false,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+
+-- 💡 예화 · 묵상 창고 (철저히 나만 보기) — 설교에 쓸 예화·묵상과 태그
+create table if not exists public.pastor_illustrations (
+  id         uuid primary key default gen_random_uuid(),
+  user_id    uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  title      text not null check (char_length(trim(title)) between 1 and 80),
+  tags       text[] not null default '{}',
+  source     text not null default '' check (char_length(source) <= 80),
+  content    text not null check (char_length(trim(content)) between 1 and 4000),
+  is_sample  boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 -- ── v0.2.5 ────────────────────────────────────────────────────────────────
 -- 💬 나눔 · 커뮤니티 방 — 글 한 편마다 공개 범위를 가집니다.
 --   · public  : 로그인한 성도 누구나 읽기 (‘전체 공개’)
@@ -585,6 +641,10 @@ create index if not exists idx_bible_listen_user_date  on public.bible_listen_lo
 create index if not exists idx_personal_calendars_user on public.personal_calendars (user_id, created_at);
 create index if not exists idx_personal_events_cal_date  on public.personal_events (calendar_id, event_date, event_time);
 create index if not exists idx_personal_events_user_date on public.personal_events (user_id, event_date);
+-- v0.2.9
+create index if not exists idx_pastor_sermons_user_date      on public.pastor_sermons (user_id, sermon_date desc);
+create index if not exists idx_pastor_visitations_user_date  on public.pastor_visitations (user_id, visit_date desc);
+create index if not exists idx_pastor_illustrations_user     on public.pastor_illustrations (user_id, created_at desc);
 
 -- -----------------------------------------------------------------------------
 -- 3. 도우미 함수 (SECURITY DEFINER = RLS 를 건너뛰고 '예/아니오'만 돌려줌)
@@ -964,6 +1024,10 @@ alter table public.bible_listen_logs    enable row level security;
 -- v0.2.8
 alter table public.personal_calendars    enable row level security;
 alter table public.personal_events       enable row level security;
+-- v0.2.9
+alter table public.pastor_sermons        enable row level security;
+alter table public.pastor_visitations    enable row level security;
+alter table public.pastor_illustrations  enable row level security;
 
 -- -----------------------------------------------------------------------------
 -- 6. RLS 정책
@@ -1390,6 +1454,25 @@ create policy personal_events_owner_all on public.personal_events
   using (user_id = auth.uid())
   with check (user_id = auth.uid());
 
+-- ---------- v0.2.9: pastor_sermons · pastor_visitations · pastor_illustrations — 철저히 본인만 (📚 목사님 전용 도구함 · 🔒 나만 보기) ----------
+drop policy if exists pastor_sermons_owner_all on public.pastor_sermons;
+create policy pastor_sermons_owner_all on public.pastor_sermons
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists pastor_visitations_owner_all on public.pastor_visitations;
+create policy pastor_visitations_owner_all on public.pastor_visitations
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists pastor_illustrations_owner_all on public.pastor_illustrations;
+create policy pastor_illustrations_owner_all on public.pastor_illustrations
+  for all to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
 -- -----------------------------------------------------------------------------
 -- 6-d. v0.2.5 RLS 정책 — 💬 나눔 · 커뮤니티 방
 -- -----------------------------------------------------------------------------
@@ -1548,6 +1631,11 @@ grant execute on function public.can_see_community_post(uuid) to authenticated;
 --   select tablename, rowsecurity from pg_tables
 --   where schemaname = 'public' and tablename in
 --     ('personal_calendars','personal_events')
+--   order by tablename;
+-- v0.2.9 표 확인 (RLS 켜짐 여부가 모두 true 여야 합니다):
+--   select tablename, rowsecurity from pg_tables
+--   where schemaname = 'public' and tablename in
+--     ('pastor_sermons','pastor_visitations','pastor_illustrations')
 --   order by tablename;
 -- 2차 기도 응답 컬럼 확인:
 --   select column_name, data_type from information_schema.columns

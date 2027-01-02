@@ -47,6 +47,16 @@
        · 녹음 시작/잠깐 멈춤/끝내기 · MM:SS 시계 · 빨간 점 · 제목·메모 · <audio> 듣기 · ⬇ 파일 저장 · 삭제
      · 🗓️ 내 일정표 (🔒 나만 보기 · 여러 개) — 이름·색으로 일정표 추가/이름 바꾸기/삭제 · 월간 달력 · 일정 추가/고치기/삭제
        · ⛪ 우리 교회 일정표 ↔ 내 일정표 전환 칩 · 📅 .ics 파일로 저장 · personal_calendars · personal_events
+   v0.2.9에서 더한 것 (하단 탭은 그대로 5개 · 일반 성도님 화면은 그대로)
+     · 📚 목사님 전용 도구함 (목회자 모드 — ⚙ 설정에서 켜고 끄기 · 기본 꺼짐 · 켜면 홈 카드 + 💻 PC 사이드바 바로가기)
+       · 📖 설교 준비·보관함 — 날짜 · 예배 종류 · 상태(예정/묵상 중/작성 중/완료) · 시리즈 · 제목 · 책·장·절 + 개역개정 ↗
+         · 핵심 한 줄 메시지 · 개요(대지) · 예화·적용 · 설교 원고 · 상태 거르기 · 예배 종류 거르기 · 실시간 검색 · 상태 빠른 바꾸기
+         · ⬇ 원고 저장 (.txt) · 🖨️ 인쇄용 보기 · 고치기 · 삭제 · pastor_sermons
+       · 📊 본문별 설교 통계 — 연도 ◀ ▶ · 설교 수 · 상태별 칩 · 설교한 성경 책별 횟수 가로 막대그래프
+       · 🏠 심방 일지 — 날짜 · 성도·가정 이름 · 심방 종류(가정/병원/전화/카페/기타) · 나눈 이야기·기도 제목
+         · 다음 심방 날짜 + 완료 체크 · 이름·내용 검색 · pastor_visitations
+       · 💡 예화 · 묵상 창고 — 제목 · 태그(쉼표) · 출처 · 내용 · 태그 칩 거르기 · 검색 · pastor_illustrations
+       · 모두 🔒 나만 보기(이 기기 전용 localStorage) — supabase/schema.sql 에 owner-only RLS 표 3개 추가
    ============================================================================ */
 (function () {
   'use strict';
@@ -67,7 +77,7 @@
     // 작은 모임 부르는 이름의 기본값 (설정에서 목장 / 구역 / 셀 / 소그룹 중 선택)
     defaultGroupLabel: '목장',
 
-    version: '0.2.8',
+    version: '0.2.9',
     phaseLabel: 'Phase 2',
     // 공개 주소 (공유 바의 링크 복사·밴드·페북에 쓰는 기본 주소 — 인터넷 주소로 열었을 때는 지금 주소를 그대로 씁니다)
     publicUrl: 'https://handsoap365-cloud.github.io/faith-one-step/',
@@ -109,7 +119,9 @@
     // ── v0.2.6 ──
     'bible_listen_logs',
     // ── v0.2.8 ──
-    'personal_calendars', 'personal_events'
+    'personal_calendars', 'personal_events',
+    // ── v0.2.9 ──
+    'pastor_sermons', 'pastor_visitations', 'pastor_illustrations'
   ];
 
   // 작은 모임을 부르는 이름 선택지 (설정·웰컴 화면에서 고름)
@@ -1153,7 +1165,8 @@
       large_text: false,                                 // 어르신 큰 글씨 모드
       together_on: false,                               // 지금 함께 기도 중 참여
       together_time: '밤 9시 5분 기도',                    // 우리 모임 약속 시간
-      daily_words: {}                                    // 오늘의 한마디 — 날짜별(YYYY-MM-DD)로 사용자가 직접 적은 한 줄 (v0.2.2)
+      daily_words: {},                                   // 오늘의 한마디 — 날짜별(YYYY-MM-DD)로 사용자가 직접 적은 한 줄 (v0.2.2)
+      pastor_mode: false                                 // v0.2.9: 📚 목사님 전용 도구함 (목회자 모드 · 기본 꺼짐)
     },
     load: function () {
       try {
@@ -1275,6 +1288,46 @@
       if (typeof pev.memo !== 'string') pev.memo = '';
       if (typeof pev.title !== 'string') pev.title = '';
       pev.is_sample = !!pev.is_sample;
+    }
+    // v0.2.9: 📚 목사님 전용 도구함 (목회자 모드 · 모두 🔒 나만 보기)
+    s.pastor_mode = !!(Prefs.data && Prefs.data.pastor_mode);
+    for (var psi = 0; psi < s.pastor_sermons.length; psi++) {
+      var psm = s.pastor_sermons[psi];
+      if (typeof psm.title !== 'string') psm.title = '';
+      if (typeof psm.sermon_date !== 'string') psm.sermon_date = '';
+      if (typeof psm.worship_type !== 'string' || !psm.worship_type) psm.worship_type = SERMON_WORSHIPS[0];
+      if (typeof psm.status !== 'string' || !psm.status) psm.status = 'planned';
+      if (typeof psm.series !== 'string') psm.series = '';
+      if (typeof psm.book !== 'string') psm.book = '';
+      psm.chapter = Number(psm.chapter) || 0;
+      psm.verse = Number(psm.verse) || 0;
+      if (typeof psm.book_end !== 'string') psm.book_end = '';
+      psm.chapter_end = Number(psm.chapter_end) || 0;
+      psm.verse_end = Number(psm.verse_end) || 0;
+      if (typeof psm.scripture !== 'string') psm.scripture = '';
+      if (typeof psm.message !== 'string') psm.message = '';
+      if (typeof psm.outline !== 'string') psm.outline = '';
+      if (typeof psm.illustration !== 'string') psm.illustration = '';
+      if (typeof psm.manuscript !== 'string') psm.manuscript = '';
+      psm.is_sample = !!psm.is_sample;
+    }
+    for (var pvi = 0; pvi < s.pastor_visitations.length; pvi++) {
+      var pvs = s.pastor_visitations[pvi];
+      if (typeof pvs.visit_date !== 'string') pvs.visit_date = '';
+      if (typeof pvs.person !== 'string') pvs.person = '';
+      if (typeof pvs.visit_type !== 'string' || !pvs.visit_type) pvs.visit_type = VISIT_TYPES[0];
+      if (typeof pvs.notes !== 'string') pvs.notes = '';
+      if (typeof pvs.follow_date !== 'string') pvs.follow_date = '';
+      pvs.follow_done = !!pvs.follow_done;
+      pvs.is_sample = !!pvs.is_sample;
+    }
+    for (var pii = 0; pii < s.pastor_illustrations.length; pii++) {
+      var pil = s.pastor_illustrations[pii];
+      if (typeof pil.title !== 'string') pil.title = '';
+      pil.tags = parseTags(pil.tags);
+      if (typeof pil.source !== 'string') pil.source = '';
+      if (typeof pil.content !== 'string') pil.content = '';
+      pil.is_sample = !!pil.is_sample;
     }
     return s;
   }
@@ -1632,7 +1685,16 @@
     wsView: 'week',           // week | month | year  (나의 예배 생활 보기)
     wsMonth: '',              // 'YYYY-MM' (비어 있으면 이번 달)
     wsYear: '',               // 'YYYY' (비어 있으면 올해)
-    wsSelDay: ''              // ‘이번 달’ 보기에서 고른 날짜 (YYYY-MM-DD)
+    wsSelDay: '',             // ‘이번 달’ 보기에서 고른 날짜 (YYYY-MM-DD)
+    // ── v0.2.9: 📚 목사님 전용 도구함 ──
+    pastorTab: 'sermons',     // sermons | stats | visit | illus
+    pastorStatus: 'all',      // all | planned | meditating | writing | done
+    pastorWorship: 'all',     // all | 주일 오전 | …
+    pastorQuery: '',          // 설교 검색어
+    pastorYear: '',           // 'YYYY' (비어 있으면 올해)
+    pastorVisitQuery: '',     // 심방 검색어
+    pastorTag: '',            // 예화 태그 거르기 (빈 글자 = 전체)
+    pastorIllusQuery: ''      // 예화 검색어
   };
 
   function myId() { return S.profile.id; }
@@ -1756,6 +1818,9 @@
 
     // 🧰 v0.2.4: 나의 하루 관리 — 오늘 할 일 · 메모장 · 우리 교회 일정표로 한 번에
     html += dayHubCard();
+
+    // 📚 v0.2.9: 목사님 전용 도구함 — ⚙ 설정에서 ‘목회자 모드’를 켰을 때만 보여요 (기본은 깔끔하게 숨김)
+    html += pastorToolCard();
 
     // 💬 v0.2.5: 나눔 · 커뮤니티 — 은혜와 일상을 나누고 공감하는 따뜻한 방 (전체 공개)
     html += communityCard();
@@ -3637,6 +3702,7 @@
     if (ui.todaySub === 'notes') return notesView();
     if (ui.todaySub === 'calendar' || ui.todaySub === 'mycal') return calendarView();
     if (ui.todaySub === 'community') return communityView();
+    if (ui.todaySub === 'pastor') return pastorView();
     return viewToday();
   }
 
@@ -4628,6 +4694,678 @@
   }
 
   /* ===========================================================================
+     5-i. v0.2.9 — 📚 목사님 전용 도구함 (목회자 모드 · 모두 🔒 나만 보기)
+          ⚙ 설정에서 ‘목회자 모드’를 켰을 때만 홈 카드·PC 사이드바 바로가기·이 화면이 나타납니다.
+          모든 기록은 이 기기(localStorage)에만 저장되고 외부로 전송되지 않아요.
+     =========================================================================== */
+
+  var SERMON_STATUSES = [
+    { key: 'planned', label: '예정' },
+    { key: 'meditating', label: '묵상 중' },
+    { key: 'writing', label: '작성 중' },
+    { key: 'done', label: '완료' }
+  ];
+  var SERMON_WORSHIPS = ['주일 오전', '주일 오후', '수요', '금요', '새벽', '심방·장례·결혼', '기타'];
+  var VISIT_TYPES = ['가정', '병원', '전화', '카페', '기타'];
+  var PASTOR_TABS = [
+    { key: 'sermons', label: '📖 설교 준비·보관함' },
+    { key: 'stats', label: '📊 본문별 설교 통계' },
+    { key: 'visit', label: '🏠 심방 일지' },
+    { key: 'illus', label: '💡 예화·묵상 창고' }
+  ];
+  var PASTOR_SIDE_ID = 'side-pastor-link';
+  var smRefUsed = false;
+
+  function pastorModeOn() { return !!(Prefs.data && Prefs.data.pastor_mode); }
+
+  function sermonStatus(key) {
+    for (var i = 0; i < SERMON_STATUSES.length; i++) if (SERMON_STATUSES[i].key === key) return SERMON_STATUSES[i];
+    return SERMON_STATUSES[0];
+  }
+
+  function sermonStatusLabel(key) { return sermonStatus(key).label; }
+
+  function sermonNextStatus(key) {
+    for (var i = 0; i < SERMON_STATUSES.length; i++) {
+      if (SERMON_STATUSES[i].key === key) return SERMON_STATUSES[(i + 1) % SERMON_STATUSES.length].key;
+    }
+    return SERMON_STATUSES[0].key;
+  }
+
+  // ‘감사, 은혜, 가정’ 같은 쉼표 글 → 태그 배열 (중복·빈칸 정리)
+  function parseTags(input) {
+    var arr = Array.isArray(input) ? input : String(input == null ? '' : input).split(/[,，]+/);
+    var out = [];
+    for (var i = 0; i < arr.length; i++) {
+      var t = String(arr[i] == null ? '' : arr[i]).trim().replace(/^#+/, '').slice(0, 20);
+      if (t && out.indexOf(t) < 0) out.push(t);
+    }
+    return out.slice(0, 12);
+  }
+
+  function pstDateKo(s) {
+    if (!s) return '';
+    var d = parseYmd(s);
+    return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WD[d.getDay()] + '요일)';
+  }
+
+  /* ---------- 모아 두기 (내 것만) ---------- */
+
+  function mySermons() {
+    return (S.pastor_sermons || []).filter(function (x) { return x.user_id === myId(); });
+  }
+  function findSermon(id) {
+    var arr = S.pastor_sermons || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function sermonSort(a, b) {
+    return String(b.sermon_date || '').localeCompare(String(a.sermon_date || '')) ||
+      String(b.created_at || '').localeCompare(String(a.created_at || ''));
+  }
+  function myVisitations() {
+    return (S.pastor_visitations || []).filter(function (x) { return x.user_id === myId(); });
+  }
+  function findVisitation(id) {
+    var arr = S.pastor_visitations || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function visitSort(a, b) {
+    return String(b.visit_date || '').localeCompare(String(a.visit_date || '')) ||
+      String(b.created_at || '').localeCompare(String(a.created_at || ''));
+  }
+  function myIllustrations() {
+    return (S.pastor_illustrations || []).filter(function (x) { return x.user_id === myId(); });
+  }
+  function findIllustration(id) {
+    var arr = S.pastor_illustrations || [];
+    for (var i = 0; i < arr.length; i++) { if (arr[i].id === id) return arr[i]; }
+    return null;
+  }
+  function illusSort(a, b) {
+    return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+  }
+
+  // 설교의 본문 책 — 저장한 book, 없으면 scripture 글에서 읽어요
+  function sermonBook(s) {
+    if (s && s.book && BIBLE_CHAPTER_COUNTS[s.book]) return s.book;
+    var ref = String((s && s.scripture) || '').trim();
+    var best = '';
+    for (var i = 0; i < ALL_BOOKS.length; i++) {
+      var b = ALL_BOOKS[i];
+      if (ref.indexOf(b) === 0 && b.length > best.length) best = b;
+    }
+    return best;
+  }
+
+  function sermonBookCounts(list) {
+    var map = {};
+    for (var i = 0; i < list.length; i++) {
+      var b = sermonBook(list[i]);
+      if (b) map[b] = (map[b] || 0) + 1;
+    }
+    var arr = Object.keys(map).map(function (k) { return { book: k, count: map[k] }; });
+    arr.sort(function (a, b) { return (b.count - a.count) || (bibleBookIndex(a.book) - bibleBookIndex(b.book)); });
+    return arr;
+  }
+
+  function pastorIllusTags() {
+    var seen = {}, out = [];
+    var list = myIllustrations();
+    for (var i = 0; i < list.length; i++) {
+      var ts = list[i].tags || [];
+      for (var j = 0; j < ts.length; j++) {
+        var k = String(ts[j] || '').trim();
+        if (!k) continue;
+        if (!seen[k]) { seen[k] = 0; out.push(k); }
+        seen[k]++;
+      }
+    }
+    out.sort(function (a, b) { return (seen[b] - seen[a]) || a.localeCompare(b, 'ko'); });
+    return out;
+  }
+
+  /* ---------- 홈 카드 한 줄 요약 ---------- */
+
+  function pastorSermonSummary() {
+    var list = mySermons();
+    if (!list.length) return '아직 기록한 설교가 없어요 · ＋ 새 설교';
+    var done = 0, planned = 0, ing = 0;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].status === 'done') done++;
+      else if (list[i].status === 'planned') planned++;
+      else ing++;
+    }
+    return '설교 ' + list.length + '편 · 완료 ' + done + '편' + (ing ? ' · 작성·묵상 중 ' + ing + '편' : '') + (planned ? ' · 예정 ' + planned + '편' : '');
+  }
+
+  function pastorStatsSummary() {
+    var yr = today().slice(0, 4);
+    var list = mySermons().filter(function (s) { return String(s.sermon_date || '').slice(0, 4) === yr; });
+    if (!list.length) return '올해 설교 0편 · 기록하면 본문별 횟수를 보여 드려요';
+    var bc = sermonBookCounts(list);
+    var top = bc.slice(0, 2).map(function (x) { return x.book + ' ' + x.count + '편'; }).join(' · ');
+    return '올해 ' + list.length + '편' + (top ? ' · ' + top : '');
+  }
+
+  function pastorVisitSummary() {
+    var list = myVisitations();
+    if (!list.length) return '첫 심방 기록을 남겨 보세요';
+    var pending = list.filter(function (v) { return v.follow_date && !v.follow_done; }).length;
+    return '심방 기록 ' + list.length + '건' + (pending ? ' · 다음 심방 ' + pending + '건' : '');
+  }
+
+  function pastorIllusSummary() {
+    var list = myIllustrations();
+    if (!list.length) return '평소 떠오른 예화·묵상을 담아 두세요';
+    return '예화 ' + list.length + '개 · 태그 ' + pastorIllusTags().length + '개';
+  }
+
+  function pastorToolCard() {
+    if (!pastorModeOn()) return '';
+    function btn(tab, cls, ico, title, sub) {
+      return '<button type="button" class="dayhub-btn ' + cls + '" data-action="pastor-open" data-ptab="' + tab + '">' +
+        '<span class="dh-ico" aria-hidden="true">' + ico + '</span>' +
+        '<span class="dh-text"><strong>' + title + '</strong><span>' + esc(sub) + '</span></span>' +
+        '<span class="dh-go" aria-hidden="true">›</span></button>';
+    }
+    return '<section class="card pastor-card" id="pastor-card">' +
+      '<div class="card-head"><h2>📚 목사님 전용 도구함</h2><span>🔒 나만 보기</span></div>' +
+      '<p class="pastor-lead">설교 준비부터 심방 기록까지 — 목회 현장의 기록을 한곳에 모아 두었어요. 이 기기에만 저장돼요.</p>' +
+      '<div class="dayhub-list">' +
+        btn('sermons', 'dh-sky', '📖', '설교 준비·보관함', pastorSermonSummary()) +
+        btn('stats', 'dh-gold', '📊', '본문별 설교 통계', pastorStatsSummary()) +
+        btn('visit', 'dh-sage', '🏠', '심방 일지', pastorVisitSummary()) +
+        btn('illus', 'dh-rose', '💡', '예화 · 묵상 창고', pastorIllusSummary()) +
+      '</div>' +
+    '</section>';
+  }
+
+  // 💻 PC 사이드바 ‘바로가기’에 📚 목사님 도구함을 켰을 때만 끼워 넣고, 끄면 조용히 뺍니다.
+  function syncPastorSideLink() {
+    var ex = document.getElementById(PASTOR_SIDE_ID);
+    if (!pastorModeOn()) {
+      if (ex && ex.parentNode) ex.parentNode.removeChild(ex);
+      return;
+    }
+    if (ex) return;
+    var nav = document.querySelector('#side-nav .side-group[aria-label="바로가기"]');
+    if (!nav) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = PASTOR_SIDE_ID;
+    b.className = 'side-item side-short';
+    b.setAttribute('data-action', 'today-sub');
+    b.setAttribute('data-sub', 'pastor');
+    b.setAttribute('data-side-sub', 'pastor');
+    b.innerHTML = '<span class="side-ico" aria-hidden="true">📚</span>목사님 도구함';
+    nav.appendChild(b);
+  }
+
+  /* ---------- 📚 목사님 전용 도구함 화면 ---------- */
+
+  function pastorView() {
+    var tab = ui.pastorTab || 'sermons';
+    if (tab !== 'stats' && tab !== 'visit' && tab !== 'illus') tab = 'sermons';
+    var html = subviewHead('📚 목사님 전용 도구함');
+    html += privacyNote('목사님·전도사님의 설교 준비 · 본문 통계 · 심방 일지 · 예화 창고예요. 모든 기록은 이 기기에만 저장되고 다른 사람에게 보이지 않아요.');
+    html += '<div class="subchips pastor-tabs" role="tablist" aria-label="목사님 도구함 갈래">' + PASTOR_TABS.map(function (t) {
+      var on = t.key === tab;
+      return '<button type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" class="chip pastor-tab' + (on ? ' is-active' : '') + '" data-action="pastor-tab" data-ptab="' + t.key + '">' + t.label + '</button>';
+    }).join('') + '</div>';
+    if (tab === 'stats') html += pastorStatsView();
+    else if (tab === 'visit') html += pastorVisitsView();
+    else if (tab === 'illus') html += pastorIllusView();
+    else html += pastorSermonsView();
+    return html;
+  }
+
+  /* ---------- Tab 1: 📖 설교 준비·보관함 ---------- */
+
+  function sermonHay(s) {
+    return [s.title, s.series, s.scripture, s.message, s.outline, s.illustration, s.manuscript, s.worship_type, sermonStatusLabel(s.status), s.sermon_date]
+      .join(' ').toLowerCase();
+  }
+
+  function sermonCardHtml(s) {
+    var st = sermonStatus(s.status);
+    var vUrl = s.scripture ? verseLinkFromRef(s.scripture) : '';
+    var meta = [pstDateKo(s.sermon_date), s.worship_type].filter(Boolean).join(' · ');
+    var more = '';
+    if (s.outline) more += '<div class="sermon-sec"><h4>개요 (대지 1·2·3)</h4><p>' + esc(s.outline) + '</p></div>';
+    if (s.illustration) more += '<div class="sermon-sec"><h4>예화 · 적용</h4><p>' + esc(s.illustration) + '</p></div>';
+    if (s.manuscript) more += '<div class="sermon-sec"><h4>설교 원고</h4><p>' + esc(s.manuscript) + '</p></div>';
+    return '<article class="card sermon-card st-' + st.key + '" data-sermon-id="' + esc(s.id) + '" data-search="' + esc(sermonHay(s)) + '">' +
+      '<div class="sermon-top">' +
+        '<span class="sermon-status s-' + st.key + '">' + esc(st.label) + '</span>' +
+        '<span class="sermon-meta">' + esc(meta) + '</span>' +
+      '</div>' +
+      '<h3 class="sermon-title">' + esc(s.title || '제목 없는 설교') + '</h3>' +
+      (s.series ? '<p class="sermon-series">📚 시리즈 · ' + esc(s.series) + '</p>' : '') +
+      (s.scripture ? '<p class="sermon-scripture">📖 <b>' + esc(s.scripture) + '</b> ' + verseLinkHtml(vUrl) + '</p>' : '') +
+      (s.message ? '<p class="sermon-msg"><span class="sermon-tag">💬 핵심 한 줄 메시지</span><span>' + esc(s.message) + '</span></p>' : '') +
+      (more ? '<details class="sermon-more"><summary>개요 · 예화 · 원고 펼쳐 보기</summary>' + more + '</details>' : '') +
+      '<div class="sermon-acts">' +
+        '<button type="button" class="mini-btn" data-action="sermon-edit" data-id="' + esc(s.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn" data-action="sermon-cycle" data-id="' + esc(s.id) + '" title="다음 상태로 바꾸기">🔄 상태 바꾸기</button>' +
+        '<button type="button" class="mini-btn" data-action="sermon-txt" data-id="' + esc(s.id) + '">⬇ 원고 저장 (.txt)</button>' +
+        '<button type="button" class="mini-btn" data-action="sermon-print" data-id="' + esc(s.id) + '">🖨️ 인쇄용 보기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="pastor_sermons" data-id="' + esc(s.id) + '">삭제</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function pastorSermonsView() {
+    var all = mySermons().slice().sort(sermonSort);
+    var stF = ui.pastorStatus || 'all';
+    if (stF !== 'all' && !SERMON_STATUSES.some(function (x) { return x.key === stF; })) stF = 'all';
+    var woF = ui.pastorWorship || 'all';
+    if (woF !== 'all' && SERMON_WORSHIPS.indexOf(woF) < 0) woF = 'all';
+    var list = all.filter(function (s) {
+      if (stF !== 'all' && sermonStatus(s.status).key !== stF) return false;
+      if (woF !== 'all' && s.worship_type !== woF) return false;
+      return true;
+    });
+    var statusChips = [{ key: 'all', label: '전체' }].concat(SERMON_STATUSES.map(function (x) { return { key: x.key, label: x.label }; }));
+    var html = '<div class="pastor-tools">' +
+      '<div class="subchips" id="sermon-status-chips" role="tablist" aria-label="상태로 거르기">' +
+        statusChips.map(function (c) {
+          var on = c.key === stF;
+          return '<button type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" class="chip sermon-status-chip' + (on ? ' is-active' : '') + '" data-action="sermon-status" data-status="' + c.key + '">' + c.label + '</button>';
+        }).join('') +
+      '</div>' +
+      '<div class="pastor-filter-row">' +
+        '<select class="form-select pastor-worship-sel" id="pastor-worship-filter" aria-label="예배 종류로 거르기">' +
+          '<option value="all"' + (woF === 'all' ? ' selected' : '') + '>예배 종류 · 전체</option>' +
+          SERMON_WORSHIPS.map(function (w) { return '<option value="' + esc(w) + '"' + (woF === w ? ' selected' : '') + '>' + esc(w) + '</option>'; }).join('') +
+        '</select>' +
+        '<button type="button" class="btn btn-primary btn-small" data-action="open-sheet" data-sheet="pastor_sermon">＋ 새 설교</button>' +
+      '</div>' +
+      '<input class="form-input pastor-search" id="pastor-sermon-search" type="search" autocomplete="off" placeholder="🔍 설교 검색 (제목 · 시리즈 · 본문 · 메시지 · 원고)" aria-label="설교 검색" value="' + esc(ui.pastorQuery || '') + '">' +
+    '</div>';
+
+    if (!all.length) {
+      html += '<p class="note-count muted-small" id="pastor-sermon-count">설교 0편</p>';
+      html += emptyBox('📖', '아직 기록한 설교가 없어요', '‘＋ 새 설교’를 눌러 설교 제목·본문·원고를 차곡차곡 보관해 보세요.');
+      return html;
+    }
+    html += '<p class="note-count muted-small" id="pastor-sermon-count">설교 ' + list.length + '편</p>';
+    html += '<div class="sermon-list" id="sermon-list">' + list.map(sermonCardHtml).join('') + '</div>';
+    html += '<div class="empty pastor-search-empty" id="pastor-sermon-empty" style="display:' + (list.length ? 'none' : '') + '"><span class="empty-emoji" aria-hidden="true">🔍</span><strong>찾는 설교가 없어요</strong><span>다른 낱말이나 다른 상태·예배 종류로 찾아보세요.</span></div>';
+    return html;
+  }
+
+  // 검색어에 맞는 설교 카드만 남깁니다 (화면을 다시 그리지 않아 입력 중에도 커서가 그대로예요)
+  function filterSermonList() {
+    var box = document.getElementById('sermon-list');
+    if (!box) return;
+    var q = String(ui.pastorQuery || '').trim().toLowerCase();
+    var cards = box.querySelectorAll('.sermon-card');
+    var shown = 0;
+    for (var i = 0; i < cards.length; i++) {
+      var hay = String(cards[i].getAttribute('data-search') || '');
+      var ok = !q || hay.indexOf(q) >= 0;
+      cards[i].style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    }
+    var empty = document.getElementById('pastor-sermon-empty');
+    if (empty) empty.style.display = shown ? 'none' : '';
+    var cnt = document.getElementById('pastor-sermon-count');
+    if (cnt) cnt.textContent = '설교 ' + shown + '편' + (q ? ' · 검색 결과' : '');
+  }
+
+  async function cycleSermonStatus(id) {
+    var s = findSermon(id);
+    if (!s) return;
+    var next = sermonNextStatus(sermonStatus(s.status).key);
+    await dbUpdate('pastor_sermons', id, { status: next, updated_at: new Date().toISOString() });
+    render();
+    toast('상태를 ‘' + sermonStatusLabel(next) + '’으로 바꿨어요.');
+  }
+
+  function sermonTextLines(s) {
+    var lines = [];
+    lines.push(String(s.title || '제목 없는 설교'));
+    var meta = [];
+    if (s.sermon_date) meta.push(pstDateKo(s.sermon_date));
+    if (s.worship_type) meta.push(s.worship_type);
+    meta.push(sermonStatusLabel(s.status));
+    lines.push(meta.join(' · '));
+    if (s.series) lines.push('시리즈: ' + s.series);
+    if (s.scripture) {
+      lines.push('본문: ' + s.scripture);
+      var url = verseLinkFromRef(s.scripture);
+      if (url) lines.push('  개역개정 ↗ ' + url);
+    }
+    function sec(title, body) {
+      if (!body) return;
+      lines.push(''); lines.push('■ ' + title); lines.push('');
+      lines.push(String(body));
+    }
+    sec('핵심 한 줄 메시지', s.message);
+    sec('개요 (대지 1·2·3)', s.outline);
+    sec('예화 · 적용', s.illustration);
+    sec('설교 원고', s.manuscript);
+    lines.push('');
+    lines.push('— 믿음 한 걸음 · 목사님 전용 도구함 (🔒 나만 보기)');
+    return lines.join('\r\n');
+  }
+
+  function downloadSermonTxt(id) {
+    var s = findSermon(id);
+    if (!s) return;
+    try {
+      var text = '\ufeff' + sermonTextLines(s);
+      var blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      var safeTitle = String(s.title || '설교').replace(/[\\/:*?"<>|;,\s]+/g, '_').slice(0, 30) || '설교';
+      var fname = '믿음한걸음_설교_' + (s.sermon_date || today()) + '_' + safeTitle + '.txt';
+      voiceTriggerDownload(blob, fname);
+      toast('⬇ 설교 원고를 .txt 파일로 저장했어요.');
+    } catch (err) {
+      toast('원고 파일을 만들지 못했어요. 다시 시도해 주세요.');
+    }
+  }
+
+  function sermonPrintHtml(id) {
+    var s = findSermon(id);
+    if (!s) {
+      return '<div class="sheet-backdrop print-backdrop" data-action="backdrop"><div class="sheet print-sheet" role="dialog" aria-modal="true" aria-label="인쇄용 설교">' +
+        '<div class="sheet-head"><h2 class="sheet-title">🖨️ 인쇄용 보기</h2><button type="button" class="sheet-close" data-action="close-sheet" aria-label="닫기">✕</button></div>' +
+        '<div class="sheet-body"><p class="form-help">설교를 찾지 못했어요.</p></div>' +
+        '<div class="sheet-foot"><button type="button" class="btn btn-ghost" data-action="close-sheet">닫기</button></div></div></div>';
+    }
+    var st = sermonStatus(s.status);
+    var vUrl = s.scripture ? verseLinkFromRef(s.scripture) : '';
+    function sec(title, body) {
+      if (!body) return '';
+      return '<section class="print-sec"><h3>' + esc(title) + '</h3><p>' + esc(body) + '</p></section>';
+    }
+    var anyBody = !!(s.message || s.outline || s.illustration || s.manuscript);
+    return '<div class="sheet-backdrop print-backdrop" data-action="backdrop">' +
+      '<div class="sheet print-sheet" role="dialog" aria-modal="true" aria-label="인쇄용 설교">' +
+        '<div class="sheet-handle" aria-hidden="true"></div>' +
+        '<div class="sheet-head"><h2 class="sheet-title">🖨️ 인쇄용 보기</h2><button type="button" class="sheet-close" data-action="close-sheet" aria-label="닫기">✕</button></div>' +
+        '<div class="sheet-body">' +
+          '<article class="print-doc" id="print-doc">' +
+            '<p class="print-kicker">' + esc([pstDateKo(s.sermon_date), s.worship_type, st.label].filter(Boolean).join(' · ')) + '</p>' +
+            '<h1 class="print-title">' + esc(s.title || '제목 없는 설교') + '</h1>' +
+            (s.series ? '<p class="print-series">시리즈 · ' + esc(s.series) + '</p>' : '') +
+            (s.scripture ? '<p class="print-scripture">본문 · ' + esc(s.scripture) + (vUrl ? ' <span class="print-url">' + esc(vUrl) + '</span>' : '') + '</p>' : '') +
+            sec('핵심 한 줄 메시지', s.message) +
+            sec('개요 (대지 1·2·3)', s.outline) +
+            sec('예화 · 적용', s.illustration) +
+            sec('설교 원고', s.manuscript) +
+            (anyBody ? '' : '<p class="print-empty">아직 적은 내용이 없어요. ‘고치기’에서 설교 내용을 채워 보세요.</p>') +
+          '</article>' +
+        '</div>' +
+        '<div class="sheet-foot">' +
+          '<button type="button" class="btn btn-ghost" data-action="close-sheet">닫기</button>' +
+          '<button type="button" class="btn btn-primary" data-action="sermon-do-print">🖨️ 인쇄하기 · PDF 저장</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ---------- Tab 2: 📊 본문별 설교 통계 ---------- */
+
+  function pastorStatsView() {
+    var thisY = parseInt(today().slice(0, 4), 10) || 2027;
+    var curY = parseInt(ui.pastorYear || String(thisY), 10) || thisY;
+    var yr = String(curY);
+    var list = mySermons().filter(function (s) { return String(s.sermon_date || '').slice(0, 4) === yr; });
+    var cnt = { planned: 0, meditating: 0, writing: 0, done: 0 };
+    for (var i = 0; i < list.length; i++) {
+      var k = sermonStatus(list[i].status).key;
+      cnt[k] = (cnt[k] || 0) + 1;
+    }
+    var bars = sermonBookCounts(list);
+    var max = bars.length ? bars[0].count : 0;
+    var html = '<section class="card pstat-card" id="pstat-card">' +
+      '<div class="pstat-year">' +
+        '<button type="button" class="mini-btn pstat-arrow" data-action="pastor-year" data-delta="-1" aria-label="이전 해">◀</button>' +
+        '<strong id="pastor-year-label" class="pstat-year-label">' + esc(yr) + '년</strong>' +
+        '<button type="button" class="mini-btn pstat-arrow" data-action="pastor-year" data-delta="1" aria-label="다음 해">▶</button>' +
+      '</div>' +
+      '<p class="pstat-total"><span>설교</span> <strong id="pastor-stat-total">' + list.length + '편</strong></p>' +
+      '<div class="pstat-status" id="pastor-stat-status">' +
+        '<span class="pstat-chip s-done" data-status="done">완료 ' + cnt.done + '편</span>' +
+        '<span class="pstat-chip s-writing" data-status="writing">작성 중 ' + cnt.writing + '편</span>' +
+        '<span class="pstat-chip s-meditating" data-status="meditating">묵상 중 ' + cnt.meditating + '편</span>' +
+        '<span class="pstat-chip s-planned" data-status="planned">예정 ' + cnt.planned + '편</span>' +
+      '</div>' +
+      '<h3 class="pstat-sub">📊 설교한 성경 책별 횟수 <small>' + esc(yr) + '년 · 설교 날짜 기준</small></h3>';
+    if (!list.length) {
+      html += emptyBox('📊', yr + '년에 기록한 설교가 없어요', '설교를 기록하면 어느 성경 책으로 몇 번 설교했는지 한눈에 보여 드려요.');
+    } else if (!bars.length) {
+      html += emptyBox('📊', '본문 구절이 적힌 설교가 없어요', '설교의 본문 구절을 넣어 주시면 책별 횟수를 세어 드려요.');
+    } else {
+      html += '<div class="pstat-bars" id="pastor-stat-bars">' + bars.map(function (b) {
+        var pct = max ? Math.max(8, Math.round(b.count / max * 100)) : 0;
+        return '<div class="pstat-bar-row" data-book="' + esc(b.book) + '" data-count="' + b.count + '">' +
+          '<span class="pstat-bar-label">' + esc(b.book) + '</span>' +
+          '<span class="pstat-bar-track"><span class="pstat-bar-fill" style="width:' + pct + '%"></span></span>' +
+          '<span class="pstat-bar-val">' + b.count + '편</span>' +
+        '</div>';
+      }).join('') + '</div>';
+      var booked = bars.reduce(function (a, b) { return a + b.count; }, 0);
+      if (list.length - booked > 0) html += '<p class="muted-small pstat-note">본문 구절을 아직 넣지 않은 설교 ' + (list.length - booked) + '편은 세지 않았어요.</p>';
+      html += '<p class="muted-small pstat-note">설교 날짜가 ' + esc(yr) + '년인 설교를 본문의 첫 번째 책으로 셉니다. 한 책에 치우치지 않게 균형 있게 살펴보세요.</p>';
+    }
+    html += '</section>';
+    return html;
+  }
+
+  /* ---------- Tab 3: 🏠 심방 일지 ---------- */
+
+  function visitHay(v) {
+    return [v.person, v.visit_type, v.notes, v.follow_date, v.visit_date].join(' ').toLowerCase();
+  }
+
+  function visitationCardHtml(v) {
+    var html = '<article class="card visit-card' + (v.follow_done ? ' is-followed' : '') + '" data-visit-id="' + esc(v.id) + '" data-search="' + esc(visitHay(v)) + '">' +
+      '<div class="visit-top">' +
+        '<span class="visit-type">🏠 ' + esc(v.visit_type || '가정') + '</span>' +
+        '<span class="visit-date">' + esc(pstDateKo(v.visit_date)) + '</span>' +
+      '</div>' +
+      '<h3 class="visit-person">' + esc(v.person || '이름 없는 심방') + '</h3>' +
+      (v.notes ? '<p class="visit-notes">' + esc(v.notes) + '</p>' : '') +
+      (v.follow_date
+        ? '<div class="visit-follow">' +
+            '<span class="visit-follow-when">📅 다음 심방 · ' + esc(pstDateKo(v.follow_date)) + '</span>' +
+            '<button type="button" class="visit-follow-btn' + (v.follow_done ? ' is-on' : '') + '" aria-pressed="' + (v.follow_done ? 'true' : 'false') + '" data-action="visit-follow" data-id="' + esc(v.id) + '">' + (v.follow_done ? '✅ 완료됨' : '완료') + '</button>' +
+          '</div>'
+        : '') +
+      '<div class="visit-acts">' +
+        '<button type="button" class="mini-btn" data-action="visit-edit" data-id="' + esc(v.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="pastor_visitations" data-id="' + esc(v.id) + '">삭제</button>' +
+      '</div>' +
+    '</article>';
+    return html;
+  }
+
+  function pastorVisitsView() {
+    var all = myVisitations().slice().sort(visitSort);
+    var html = privacyNote('성도님 개인 사연이 담기므로 기기 안에서만 저장되고 절대 외부로 전송되지 않아요.');
+    html += '<div class="pastor-tools">' +
+      '<input class="form-input pastor-search" id="pastor-visit-search" type="search" autocomplete="off" placeholder="🔍 심방 검색 (이름 · 나눈 이야기)" aria-label="심방 검색" value="' + esc(ui.pastorVisitQuery || '') + '">' +
+      '<button type="button" class="btn btn-primary btn-small btn-block" data-action="open-sheet" data-sheet="pastor_visit">＋ 새 심방 일지</button>' +
+    '</div>';
+    if (!all.length) {
+      html += '<p class="note-count muted-small" id="pastor-visit-count">심방 0건</p>';
+      html += emptyBox('🏠', '아직 심방 기록이 없어요', '‘＋ 새 심방 일지’를 눌러 가정·병원·전화 심방에서 나눈 이야기와 기도 제목을 남겨 보세요.');
+      return html;
+    }
+    html += '<p class="note-count muted-small" id="pastor-visit-count">심방 ' + all.length + '건 · 최근 심방 순서예요.</p>';
+    html += '<div class="visit-list" id="visit-list">' + all.map(visitationCardHtml).join('') + '</div>';
+    html += '<div class="empty pastor-search-empty" id="pastor-visit-empty" style="display:none"><span class="empty-emoji" aria-hidden="true">🔍</span><strong>찾는 심방 기록이 없어요</strong><span>다른 이름이나 낱말로 검색해 보세요.</span></div>';
+    return html;
+  }
+
+  function filterVisitList() {
+    var box = document.getElementById('visit-list');
+    if (!box) return;
+    var q = String(ui.pastorVisitQuery || '').trim().toLowerCase();
+    var cards = box.querySelectorAll('.visit-card');
+    var shown = 0;
+    for (var i = 0; i < cards.length; i++) {
+      var hay = String(cards[i].getAttribute('data-search') || '');
+      var ok = !q || hay.indexOf(q) >= 0;
+      cards[i].style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    }
+    var empty = document.getElementById('pastor-visit-empty');
+    if (empty) empty.style.display = shown ? 'none' : '';
+    var cnt = document.getElementById('pastor-visit-count');
+    if (cnt) cnt.textContent = '심방 ' + shown + '건' + (q ? ' · 검색 결과' : ' · 최근 심방 순서예요.');
+  }
+
+  async function toggleVisitFollow(id) {
+    var v = findVisitation(id);
+    if (!v) return;
+    var next = !v.follow_done;
+    await dbUpdate('pastor_visitations', id, { follow_done: next, updated_at: new Date().toISOString() });
+    render();
+    toast(next ? '✅ 다음 심방 완료로 표시했어요.' : '다음 심방 완료 표시를 풀었어요.');
+  }
+
+  /* ---------- Tab 4: 💡 예화 · 묵상 창고 ---------- */
+
+  function illusHay(it) {
+    return [it.title, (it.tags || []).join(' '), it.source, it.content].join(' ').toLowerCase();
+  }
+
+  function illustrationCardHtml(it) {
+    var tags = it.tags || [];
+    return '<article class="card illus-card" data-illus-id="' + esc(it.id) + '" data-search="' + esc(illusHay(it)) + '">' +
+      '<h3 class="illus-title">💡 ' + esc(it.title || '제목 없는 예화') + '</h3>' +
+      (tags.length ? '<div class="illus-tags">' + tags.map(function (t) {
+        return '<button type="button" class="tag-chip' + ((ui.pastorTag && ui.pastorTag === t) ? ' is-active' : '') + '" data-action="pastor-tag" data-tag="' + esc(t) + '">#' + esc(t) + '</button>';
+      }).join('') + '</div>' : '') +
+      (it.source ? '<p class="illus-source">출처 · ' + esc(it.source) + '</p>' : '') +
+      '<p class="illus-content">' + esc(it.content || '') + '</p>' +
+      '<div class="illus-acts">' +
+        '<button type="button" class="mini-btn" data-action="illus-edit" data-id="' + esc(it.id) + '">고치기</button>' +
+        '<button type="button" class="mini-btn is-danger" data-action="del" data-collection="pastor_illustrations" data-id="' + esc(it.id) + '">삭제</button>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function pastorIllusView() {
+    var all = myIllustrations().slice().sort(illusSort);
+    var tags = pastorIllusTags();
+    var tagF = ui.pastorTag || '';
+    if (tagF && tags.indexOf(tagF) < 0) { ui.pastorTag = ''; tagF = ''; }
+    var list = all.filter(function (it) { return !tagF || (it.tags || []).indexOf(tagF) >= 0; });
+    var html = '<div class="pastor-tools">' +
+      '<input class="form-input pastor-search" id="pastor-illus-search" type="search" autocomplete="off" placeholder="🔍 예화 검색 (제목 · 태그 · 출처 · 내용)" aria-label="예화 검색" value="' + esc(ui.pastorIllusQuery || '') + '">' +
+      '<button type="button" class="btn btn-primary btn-small btn-block" data-action="open-sheet" data-sheet="pastor_illustration">＋ 새 예화 · 묵상</button>' +
+      (tags.length ? '<div class="illus-tag-row" id="pastor-illus-tags" role="group" aria-label="태그로 거르기">' +
+        '<button type="button" class="tag-chip' + (!tagF ? ' is-active' : '') + '" data-action="pastor-tag" data-tag="">전체</button>' +
+        tags.map(function (t) {
+          return '<button type="button" class="tag-chip' + (tagF === t ? ' is-active' : '') + '" data-action="pastor-tag" data-tag="' + esc(t) + '">#' + esc(t) + '</button>';
+        }).join('') + '</div>' : '') +
+    '</div>';
+    if (!all.length) {
+      html += '<p class="note-count muted-small" id="pastor-illus-count">예화 0개</p>';
+      html += emptyBox('💡', '아직 담아 둔 예화가 없어요', '설교에 쓰고 싶은 예화·묵상·인용을 태그와 함께 담아 두면 설교 준비 때 바로 찾을 수 있어요.');
+      return html;
+    }
+    html += '<p class="note-count muted-small" id="pastor-illus-count">예화 ' + list.length + '개' + (tagF ? ' · #' + esc(tagF) : '') + '</p>';
+    html += '<div class="illus-list" id="illus-list">' + list.map(illustrationCardHtml).join('') + '</div>';
+    html += '<div class="empty pastor-search-empty" id="pastor-illus-empty" style="display:' + (list.length ? 'none' : '') + '"><span class="empty-emoji" aria-hidden="true">🔍</span><strong>찾는 예화가 없어요</strong><span>다른 낱말이나 다른 태그로 찾아보세요.</span></div>';
+    return html;
+  }
+
+  function filterIllusList() {
+    var box = document.getElementById('illus-list');
+    if (!box) return;
+    var q = String(ui.pastorIllusQuery || '').trim().toLowerCase();
+    var cards = box.querySelectorAll('.illus-card');
+    var shown = 0;
+    for (var i = 0; i < cards.length; i++) {
+      var hay = String(cards[i].getAttribute('data-search') || '');
+      var ok = !q || hay.indexOf(q) >= 0;
+      cards[i].style.display = ok ? '' : 'none';
+      if (ok) shown++;
+    }
+    var empty = document.getElementById('pastor-illus-empty');
+    if (empty) empty.style.display = shown ? 'none' : '';
+    var cnt = document.getElementById('pastor-illus-count');
+    if (cnt) cnt.textContent = '예화 ' + shown + '개' + (ui.pastorTag ? ' · #' + ui.pastorTag : '') + (q ? ' · 검색 결과' : '');
+  }
+
+  /* ---------- 시트 필드 ---------- */
+
+  function pastorSermonFields(ctx) {
+    var s = ctx.id ? findSermon(ctx.id) : null;
+    var st = s ? sermonStatus(s.status).key : 'planned';
+    var wo = s ? (s.worship_type || SERMON_WORSHIPS[0]) : SERMON_WORSHIPS[0];
+    if (SERMON_WORSHIPS.indexOf(wo) < 0) wo = SERMON_WORSHIPS[0];
+    smRefUsed = !!(s && s.scripture);
+    ref3Touched['f-sm'] = smRefUsed;
+    var statusOpts = SERMON_STATUSES.map(function (x) { return '<option value="' + x.key + '"' + (x.key === st ? ' selected' : '') + '>' + x.label + '</option>'; }).join('');
+    var woOpts = SERMON_WORSHIPS.map(function (w) { return '<option value="' + esc(w) + '"' + (w === wo ? ' selected' : '') + '>' + esc(w) + '</option>'; }).join('');
+    return '<div class="form-grid-2">' +
+        '<div class="form-row is-half"><label class="form-label" for="f-sm-date">설교 날짜 (필수)</label>' +
+          '<input class="form-input" id="f-sm-date" type="date" name="sermon_date" value="' + esc(s ? (s.sermon_date || today()) : today()) + '"></div>' +
+        '<div class="form-row is-half"><label class="form-label" for="f-sm-worship">예배 종류</label>' +
+          '<select class="form-select" id="f-sm-worship" name="worship_type">' + woOpts + '</select></div>' +
+      '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-sm-status">준비 상태</label>' +
+        '<select class="form-select" id="f-sm-status" name="status">' + statusOpts + '</select></div>' +
+      '<div class="form-row"><label class="form-label" for="f-sm-series">시리즈 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-sm-series" type="text" name="series" maxlength="60" placeholder="예) 산상수훈 강해 · 시편 묵상" value="' + esc(s ? (s.series || '') : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-sm-title">설교 제목 (필수)</label>' +
+        '<input class="form-input" id="f-sm-title" type="text" name="title" maxlength="80" placeholder="예) 마음이 가난한 자는 복이 있나니" value="' + esc(s ? (s.title || '') : '') + '"></div>' +
+      '<div class="form-row"><span class="form-label" id="f-sm-ref-label">본문 구절 <span class="opt">(책 · 장 · 절)</span></span>' +
+        ref3Html('f-sm') +
+        '<p class="range-preview" id="sermon-ref-preview" aria-live="polite">📖 ' + esc(s && s.scripture ? s.scripture : verseSpanText(normalizeVerseSpan({}))) + '</p>' +
+        '<p class="form-help">책을 고르면 그 책의 장 수만큼 장 선택지가 바뀌어요. <b>절</b>을 비워 두면 그 장 전체로 적히고, 적으면 <b>개역개정 ↗</b> 링크가 그 절에서 열려요.</p>' +
+      '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-sm-message">핵심 한 줄 메시지 <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-sm-message" name="message" maxlength="500" rows="2" placeholder="이 설교를 한 문장으로 줄이면?">' + esc(s ? (s.message || '') : '') + '</textarea></div>' +
+      '<div class="form-row"><label class="form-label" for="f-sm-outline">개요 (대지 1·2·3) <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-sm-outline" name="outline" maxlength="3000" rows="4" placeholder="1. ...&#10;2. ...&#10;3. ...">' + esc(s ? (s.outline || '') : '') + '</textarea></div>' +
+      '<div class="form-row"><label class="form-label" for="f-sm-illustration">예화 · 적용 <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-sm-illustration" name="illustration" maxlength="4000" rows="4" placeholder="예화, 삶의 적용 한 가지를 적어 보세요.">' + esc(s ? (s.illustration || '') : '') + '</textarea></div>' +
+      '<div class="form-row"><label class="form-label" for="f-sm-manuscript">설교 원고 <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-sm-manuscript" name="manuscript" maxlength="20000" rows="6" placeholder="설교 원고를 자유롭게 적어 보세요.">' + esc(s ? (s.manuscript || '') : '') + '</textarea></div>' +
+      '<p class="form-help">🔒 설교 기록은 <b>나만 보기</b> — 이 기기에만 저장되고 다른 사람에게 보이지 않아요. 성경 본문은 저장하지 않고 대한성서공회 공식 페이지로만 연결해요.</p>';
+  }
+
+  function pastorVisitFields(ctx) {
+    var v = ctx.id ? findVisitation(ctx.id) : null;
+    var tp = v ? (v.visit_type || '가정') : '가정';
+    if (VISIT_TYPES.indexOf(tp) < 0) tp = '가정';
+    return '<div class="form-grid-2">' +
+        '<div class="form-row is-half"><label class="form-label" for="f-ps-date">심방 날짜 (필수)</label>' +
+          '<input class="form-input" id="f-ps-date" type="date" name="visit_date" value="' + esc(v ? (v.visit_date || today()) : today()) + '"></div>' +
+        '<div class="form-row is-half"><label class="form-label" for="f-ps-person">성도 · 가정 이름 (필수)</label>' +
+          '<input class="form-input" id="f-ps-person" type="text" name="person" maxlength="40" placeholder="예) 김은혜 성도 가정" value="' + esc(v ? (v.person || '') : '') + '"></div>' +
+      '</div>' +
+      '<div class="form-row"><span class="form-label">심방 종류</span>' + radioChips('visit_type', VISIT_TYPES, tp) + '</div>' +
+      '<div class="form-row"><label class="form-label" for="f-ps-notes">나눈 이야기 · 기도 제목 <span class="opt">(선택)</span></label>' +
+        '<textarea class="form-textarea" id="f-ps-notes" name="notes" maxlength="2000" rows="5" placeholder="나눈 이야기, 기도 제목, 기억할 것을 적어 보세요.">' + esc(v ? (v.notes || '') : '') + '</textarea></div>' +
+      '<div class="form-row"><label class="form-label" for="f-ps-follow">다음 심방 날짜 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-ps-follow" type="date" name="follow_date" value="' + esc(v ? (v.follow_date || '') : '') + '"></div>' +
+      '<p class="form-help">🔒 성도님 개인 사연이 담기므로 기기 안에서만 저장되고 절대 외부로 전송되지 않아요.</p>';
+  }
+
+  function pastorIllustrationFields(ctx) {
+    var it = ctx.id ? findIllustration(ctx.id) : null;
+    return '<div class="form-row"><label class="form-label" for="f-pi-title">제목 (필수)</label>' +
+        '<input class="form-input" id="f-pi-title" type="text" name="title" maxlength="80" placeholder="예) 씨앗과 흙의 비유" value="' + esc(it ? (it.title || '') : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-pi-tags">태그 <span class="opt">(쉼표로 구분 · 예: 감사, 은혜, 가정)</span></label>' +
+        '<input class="form-input" id="f-pi-tags" type="text" name="tags" maxlength="120" placeholder="감사, 은혜, 가정" value="' + esc(it ? (it.tags || []).join(', ') : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-pi-source">출처 <span class="opt">(선택)</span></label>' +
+        '<input class="form-input" id="f-pi-source" type="text" name="source" maxlength="80" placeholder="예) 어느 책 · 설교 · 직접 경험" value="' + esc(it ? (it.source || '') : '') + '"></div>' +
+      '<div class="form-row"><label class="form-label" for="f-pi-content">내용 (필수)</label>' +
+        '<textarea class="form-textarea" id="f-pi-content" name="content" maxlength="4000" rows="6" placeholder="예화나 묵상 내용을 적어 보세요.">' + esc(it ? (it.content || '') : '') + '</textarea></div>' +
+      '<p class="form-help">🔒 예화·묵상 창고는 <b>나만 보기</b> — 이 기기에만 저장되고 다른 사람에게 보이지 않아요.</p>';
+  }
+
+  /* ===========================================================================
      6. 바텀 시트(입력 폼)
      =========================================================================== */
 
@@ -4656,6 +5394,11 @@
     // ── v0.2.8 ──
     if (type === 'personal_calendar') return (ui.sheetCtx && ui.sheetCtx.id) ? '🗓️ 일정표 이름·색 바꾸기' : '🗓️ 새 일정표 추가';
     if (type === 'personal_event') return (ui.sheetCtx && ui.sheetCtx.id) ? '🗓️ 일정 고치기' : '🗓️ 일정 추가';
+    // ── v0.2.9 ──
+    if (type === 'pastor_sermon') return (ui.sheetCtx && ui.sheetCtx.id) ? '📖 설교 고치기' : '📖 새 설교';
+    if (type === 'pastor_visit') return (ui.sheetCtx && ui.sheetCtx.id) ? '🏠 심방 일지 고치기' : '🏠 새 심방 일지';
+    if (type === 'pastor_illustration') return (ui.sheetCtx && ui.sheetCtx.id) ? '💡 예화·묵상 고치기' : '💡 새 예화·묵상';
+    if (type === 'sermon_print') return '🖨️ 인쇄용 보기';
     // ── v0.2.5 ──
     if (type === 'community_post') return (ui.sheetCtx && ui.sheetCtx.id) ? '💬 글 고치기' : '💬 글 쓰기';
     if (type === 'community') {
@@ -4687,6 +5430,10 @@
     // ── v0.2.8 ──
     if (type === 'personal_calendar') return (ui.sheetCtx && ui.sheetCtx.id) ? '바꾸기 저장' : '일정표 추가';
     if (type === 'personal_event') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '일정 추가';
+    // ── v0.2.9 ──
+    if (type === 'pastor_sermon') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '설교 저장';
+    if (type === 'pastor_visit') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '심방 저장';
+    if (type === 'pastor_illustration') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '예화 저장';
     // ── v0.2.5 ──
     if (type === 'community_post') return (ui.sheetCtx && ui.sheetCtx.id) ? '고치기 저장' : '올리기';
     if (type === 'community') {
@@ -4700,6 +5447,16 @@
     ui.sheet = type;
     ui.sheetCtx = ctx || {};
     renderSheet();
+    // v0.2.9: 설교 고치기 — 저장해 둔 본문 구절(책·장·절)을 선택기에 채웁니다
+    if (type === 'pastor_sermon' && ctx && ctx.id) {
+      var smRec = findSermon(ctx.id);
+      if (smRec && smRec.book && BIBLE_CHAPTER_COUNTS[smRec.book]) {
+        ref3Set('f-sm', {
+          book: smRec.book, chapter: smRec.chapter || 1, verse: smRec.verse || 0,
+          bookEnd: smRec.book_end || smRec.book, chapterEnd: smRec.chapter_end || smRec.chapter || 1, verseEnd: smRec.verse_end || 0
+        });
+      }
+    }
     document.body.style.overflow = 'hidden';
     document.body.classList.add('has-sheet');
     try {
@@ -4729,6 +5486,7 @@
     if (!ui.sheet) { root.innerHTML = ''; return; }
     var type = ui.sheet;
     if (type === 'album') { root.innerHTML = albumSheetHtml(); return; }
+    if (type === 'sermon_print') { root.innerHTML = sermonPrintHtml(ui.sheetCtx && ui.sheetCtx.id); return; }
     var isWelcome = (type === 'community' && ui.sheetCtx && ui.sheetCtx.welcome);
     root.innerHTML = '<div class="sheet-backdrop" data-action="backdrop">' +
       '<form class="sheet" data-form="' + type + '" novalidate>' +
@@ -4789,7 +5547,7 @@
   // 시작 책·장·절 · 끝 책·장·절을 서로 맞춰 다시 채우고, 아래 미리보기 문구를 고칩니다. (v0.2.3)
   // changed = 방금 바뀐 칸: book · chapter · verse · book-end · chapter-end · verse-end
 
-  var ref3Touched = { f: false, 'f-tr': false, 'f-ls': false };
+  var ref3Touched = { f: false, 'f-tr': false, 'f-ls': false, 'f-sm': false };
 
   function ref3Html(p) {
     var defBook = BIBLE_BOOKS.old[0];
@@ -4815,7 +5573,7 @@
       '</div>';
   }
 
-  function ref3PreviewId(p) { return p === 'f-tr' ? 'tr-ref-preview' : (p === 'f-ls' ? 'listen-range-preview' : 'bible-range-preview'); }
+  function ref3PreviewId(p) { return p === 'f-tr' ? 'tr-ref-preview' : (p === 'f-ls' ? 'listen-range-preview' : (p === 'f-sm' ? 'sermon-ref-preview' : 'bible-range-preview')); }
 
   // 폼에 지금 적힌 책·장·절을 읽어 다듬습니다.
   function ref3Read(p) {
@@ -4850,6 +5608,7 @@
     var bookSel = g('book'), chapSel = g('chapter'), verseIn = g('verse');
     var bookEndSel = g('book-end'), chapEndSel = g('chapter-end'), verseEndIn = g('verse-end');
     if (!bookSel || !chapSel || !bookEndSel || !chapEndSel) return;
+    if (p === 'f-sm') smRefUsed = true;   // v0.2.9: 설교 본문 구절을 직접 고르면 본문 있음으로 저장
 
     if (changed === 'book-end' || changed === 'chapter-end' || changed === 'verse-end') ref3Touched[p] = true;
 
@@ -4899,14 +5658,43 @@
   // change · input 이벤트가 3칸 선택기의 어느 칸인지 알아냅니다. → [prefix, 칸이름] 또는 null
   function ref3EventMatch(t, evType) {
     if (!t || !t.id || !ui.sheet) return null;
-    if (ui.sheet !== 'bible' && ui.sheet !== 'transcription' && ui.sheet !== 'listen') return null;
-    var m = /^(f(?:-tr|-ls)?)-(book|chapter|verse|book-end|chapter-end|verse-end)$/.exec(t.id);
+    if (ui.sheet !== 'bible' && ui.sheet !== 'transcription' && ui.sheet !== 'listen' && ui.sheet !== 'pastor_sermon') return null;
+    var m = /^(f(?:-tr|-ls|-sm)?)-(book|chapter|verse|book-end|chapter-end|verse-end)$/.exec(t.id);
     if (!m) return null;
     if (m[1] === 'f' && ui.sheet !== 'bible') return null;
     if (m[1] === 'f-tr' && ui.sheet !== 'transcription') return null;
     if (m[1] === 'f-ls' && ui.sheet !== 'listen') return null;
+    if (m[1] === 'f-sm' && ui.sheet !== 'pastor_sermon') return null;
     if (evType === 'input' && m[2] !== 'verse' && m[2] !== 'verse-end') return null;
     return [m[1], m[2]];
+  }
+
+  // v0.2.9: 저장해 둔 책·장·절 값을 3칸 선택기에 채웁니다 (설교 고치기 시트에서 사용)
+  function ref3Set(p, r) {
+    var g = function (x) { return document.getElementById(p + '-' + x); };
+    var bookSel = g('book'), chapSel = g('chapter'), verseIn = g('verse');
+    var bookEndSel = g('book-end'), chapEndSel = g('chapter-end'), verseEndIn = g('verse-end');
+    if (!bookSel || !chapSel || !bookEndSel || !chapEndSel) return;
+    var nb = (r && r.book && BIBLE_CHAPTER_COUNTS[r.book]) ? r.book : BIBLE_BOOKS.old[0];
+    var nc = parseInt(r && r.chapter, 10) || 1;
+    if (nc < 1) nc = 1;
+    if (nc > bibleChapterMax(nb)) nc = bibleChapterMax(nb);
+    bookSel.value = nb;
+    chapSel.innerHTML = chapterOptionsHtml(bibleChapterMax(nb), 1);
+    chapSel.value = String(nc);
+    if (verseIn) verseIn.value = (r && r.verse) ? String(r.verse) : '';
+    var ne = (r && r.bookEnd && BIBLE_CHAPTER_COUNTS[r.bookEnd] && bibleBookIndex(r.bookEnd) >= bibleBookIndex(nb)) ? r.bookEnd : nb;
+    var nce = parseInt(r && r.chapterEnd, 10) || nc;
+    if (ne === nb && nce < nc) nce = nc;
+    if (nce < 1) nce = 1;
+    if (nce > bibleChapterMax(ne)) nce = bibleChapterMax(ne);
+    ref3Touched[p] = true;
+    bookEndSel.innerHTML = endBookOptionsHtml(nb);
+    bookEndSel.value = ne;
+    chapEndSel.innerHTML = chapterOptionsHtml(bibleChapterMax(ne), ne === nb ? nc : 1);
+    chapEndSel.value = String(nce);
+    if (verseEndIn) verseEndIn.value = (r && r.verseEnd) ? String(r.verseEnd) : '';
+    ref3UpdatePreview(p);
   }
 
   /* ---------- v0.2.4 시트 필드 ---------- */
@@ -5126,6 +5914,10 @@
     // ── v0.2.8 ──
     if (type === 'personal_calendar') return personalCalendarFields(ctx || {});
     if (type === 'personal_event') return personalEventFields(ctx || {});
+    // ── v0.2.9 ──
+    if (type === 'pastor_sermon') return pastorSermonFields(ctx || {});
+    if (type === 'pastor_visit') return pastorVisitFields(ctx || {});
+    if (type === 'pastor_illustration') return pastorIllustrationFields(ctx || {});
     // ── v0.2.5 시트 ──
     if (type === 'community_post') return communityPostFields(ctx || {});
 
@@ -5327,6 +6119,12 @@
         '<div class="form-row"><label class="form-label" for="f-se-goal">하루 기도 목표</label>' +
           '<select class="form-select" id="f-se-goal" name="prayer_goal_min">' + goalOpts + '</select></div>' +
         '<label class="form-check"><input type="checkbox" name="large_text" id="f-se-large" value="1"' + (Prefs.data.large_text ? ' checked' : '') + '><span>🔠 어르신 큰 글씨 모드 — 글씨와 버튼을 크게 보여 드려요 (홈 화면에서도 켜고 끌 수 있어요)</span></label>' +
+        '<div class="form-row pastor-mode-row" id="settings-pastor-row">' +
+          '<span class="form-label">📚 목사님 전용 도구함 · 목회자 모드</span>' +
+          '<label class="form-check pastor-mode-check"><input type="checkbox" name="pastor_mode" id="f-se-pastor" value="1"' + (Prefs.data.pastor_mode ? ' checked' : '') + '><span>목회자 모드 켜기 — 📖 설교 준비·보관함 · 📊 본문별 설교 통계 · 🏠 심방 일지 · 💡 예화·묵상 창고</span></label>' +
+          '<p class="form-help" id="pastor-mode-help">목사님·전도사님 전용 도구함(설교 준비·본문 통계·심방 일지·예화 창고)을 보여 줘요. 모든 기록은 🔒 나만 보기(이 기기 전용)로 안전하게 저장돼요.</p>' +
+          '<p class="form-help">끔 상태(기본)에서는 일반 성도님 화면 그대로예요 — 홈과 PC 사이드바에 도구함이 보이지 않아요.</p>' +
+        '</div>' +
         '<div class="share-block" id="settings-share"><h3 class="share-head">📤 ' + esc(APP_CONFIG.appName) + ' 초대하기</h3>' +
           '<p class="form-help">카톡·문자·밴드·페북으로 이 앱을 바로 나눠 드려요. 링크만 누르면 설치 없이 열립니다.</p>' +
           shareCardHtml({ key: 'app-settings', text: '매일 말씀·기도·나눔을 함께하는 무료 신앙 웹앱 ‘' + APP_CONFIG.appName + '’을 함께해요. 링크만 누르면 바로 열려요.' }) +
@@ -5624,6 +6422,8 @@
       if (!cName && !communityName() && (yt || web)) throw new Error('링크를 저장하려면 ‘우리 교회 · 공동체 이름’도 함께 적어 주세요.');
       Prefs.data.prayer_goal_min = gMin;
       Prefs.data.large_text = (fd.get('large_text') === '1');
+      var pmWas = pastorModeOn();
+      Prefs.data.pastor_mode = (fd.get('pastor_mode') === '1');
       Prefs.save();
       await dbSaveProfile({ display_name: dname });
       if (cName) {
@@ -5632,12 +6432,16 @@
         await Storage.saveCommunity(communityName(), gLabel, yt, web);
       }
       S = await Storage.loadAll();
+      S.pastor_mode = pastorModeOn();
       if (!timer.running && timer.accumulatedMs === 0) timer.targetSec = gMin * 60;
       timerSave();
       closeSheet(); render();
-      toast('설정을 저장했어요.');
+      if (!pmWas && pastorModeOn()) toast('📚 목사님 전용 도구함(목회자 모드)을 켰어요. 홈 아래에 도구함이 보여요.');
+      else if (pmWas && !pastorModeOn()) toast('목사님 전용 도구함(목회자 모드)을 껐어요. 일반 성도님 화면으로 돌아왔어요.');
+      else toast('설정을 저장했어요.');
       return;
     }
+
 
     if (type === 'community') {
       if (ui.sheetCtx.mode === 'join') {
@@ -5972,6 +6776,117 @@
       return;
     }
 
+    // ── v0.2.9: 📚 목사님 전용 도구함 ──
+    if (type === 'pastor_sermon') {
+      var smTitle = val('title');
+      if (!smTitle) throw new Error('설교 제목을 적어 주세요.');
+      if (smTitle.length > 80) throw new Error('설교 제목은 80자 이내로 적어 주세요.');
+      var smDate = val('sermon_date');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(smDate)) throw new Error('설교 날짜를 골라 주세요.');
+      var smWorship = val('worship_type');
+      if (SERMON_WORSHIPS.indexOf(smWorship) < 0) smWorship = SERMON_WORSHIPS[0];
+      var smStatus = val('status');
+      if (!SERMON_STATUSES.some(function (x) { return x.key === smStatus; })) smStatus = 'planned';
+      var smSeries = val('series').slice(0, 60);
+      var smNow = new Date().toISOString();
+      var smCtx = ui.sheetCtx || {};
+      var smEx = smCtx.id ? findSermon(smCtx.id) : null;
+      if (smCtx.id && (!smEx || smEx.user_id !== myId())) throw new Error('내가 적은 설교만 고칠 수 있어요.');
+      var smRef = ref3Read('f-sm');
+      var smHasRef = smRefUsed || !!(smEx && smEx.scripture);
+      var smScripture = '', smBook = '', smChap = 0, smVerse = 0, smBookEnd = '', smChapEnd = 0, smVerseEnd = 0;
+      if (smHasRef) {
+        smScripture = verseSpanText(smRef);
+        smBook = smRef.book; smChap = smRef.chapter; smVerse = smRef.verse || 0;
+        smBookEnd = smRef.bookEnd; smChapEnd = smRef.chapterEnd; smVerseEnd = smRef.verseEnd || 0;
+      }
+      var smRow = {
+        title: smTitle, sermon_date: smDate, worship_type: smWorship, status: smStatus, series: smSeries,
+        book: smBook, chapter: smChap, verse: smVerse, book_end: smBookEnd, chapter_end: smChapEnd, verse_end: smVerseEnd,
+        scripture: smScripture,
+        message: val('message').slice(0, 500), outline: val('outline').slice(0, 3000),
+        illustration: val('illustration').slice(0, 4000), manuscript: val('manuscript').slice(0, 20000),
+        updated_at: smNow
+      };
+      if (smCtx.id) {
+        await dbUpdate('pastor_sermons', smEx.id, smRow);
+        closeSheet(); render();
+        toast('📖 설교를 고쳤어요.');
+        return;
+      }
+      smRow.id = uid('psm'); smRow.user_id = myId(); smRow.is_sample = false; smRow.created_at = smNow;
+      await dbAdd('pastor_sermons', smRow);
+      ui.tab = 'today'; ui.todaySub = 'pastor'; ui.pastorTab = 'sermons';
+      ui.pastorStatus = 'all'; ui.pastorWorship = 'all'; ui.pastorQuery = '';
+      closeSheet(); render();
+      toast('📖 ‘' + smTitle + '’ 설교를 저장했어요. 🔒 나만 보기로 보관해요.');
+      return;
+    }
+
+    if (type === 'pastor_visit') {
+      var pvDate = val('visit_date');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(pvDate)) throw new Error('심방 날짜를 골라 주세요.');
+      var pvPerson = val('person');
+      if (!pvPerson) throw new Error('성도 · 가정 이름을 적어 주세요.');
+      if (pvPerson.length > 40) throw new Error('성도 · 가정 이름은 40자 이내로 적어 주세요.');
+      var pvType = val('visit_type');
+      if (VISIT_TYPES.indexOf(pvType) < 0) pvType = '가정';
+      var pvFollow = val('follow_date');
+      if (pvFollow && !/^\d{4}-\d{2}-\d{2}$/.test(pvFollow)) pvFollow = '';
+      var pvNotes = val('notes').slice(0, 2000);
+      var pvNow = new Date().toISOString();
+      var pvCtx = ui.sheetCtx || {};
+      if (pvCtx.id) {
+        var pvEx = findVisitation(pvCtx.id);
+        if (!pvEx || pvEx.user_id !== myId()) throw new Error('내가 적은 심방 기록만 고칠 수 있어요.');
+        var pvDone = !!(pvEx.follow_done && pvFollow && pvFollow === (pvEx.follow_date || ''));
+        await dbUpdate('pastor_visitations', pvEx.id, {
+          visit_date: pvDate, person: pvPerson, visit_type: pvType, notes: pvNotes,
+          follow_date: pvFollow, follow_done: pvDone, updated_at: pvNow
+        });
+        closeSheet(); render();
+        toast('🏠 심방 일지를 고쳤어요.');
+        return;
+      }
+      await dbAdd('pastor_visitations', {
+        id: uid('pvs'), user_id: myId(), visit_date: pvDate, person: pvPerson, visit_type: pvType,
+        notes: pvNotes, follow_date: pvFollow, follow_done: false,
+        is_sample: false, created_at: pvNow, updated_at: pvNow
+      });
+      ui.tab = 'today'; ui.todaySub = 'pastor'; ui.pastorTab = 'visit'; ui.pastorVisitQuery = '';
+      closeSheet(); render();
+      toast('🏠 ‘' + pvPerson + '’ 심방 일지를 저장했어요. 🔒 나만 보기로 보관해요.');
+      return;
+    }
+
+    if (type === 'pastor_illustration') {
+      var piTitle = val('title');
+      if (!piTitle) throw new Error('예화·묵상 제목을 적어 주세요.');
+      if (piTitle.length > 80) throw new Error('제목은 80자 이내로 적어 주세요.');
+      var piContent = val('content');
+      if (!piContent) throw new Error('예화·묵상 내용을 적어 주세요.');
+      var piTags = parseTags(val('tags'));
+      var piSource = val('source').slice(0, 80);
+      var piNow = new Date().toISOString();
+      var piCtx = ui.sheetCtx || {};
+      if (piCtx.id) {
+        var piEx = findIllustration(piCtx.id);
+        if (!piEx || piEx.user_id !== myId()) throw new Error('내가 적은 예화만 고칠 수 있어요.');
+        await dbUpdate('pastor_illustrations', piEx.id, { title: piTitle, tags: piTags, source: piSource, content: piContent.slice(0, 4000), updated_at: piNow });
+        closeSheet(); render();
+        toast('💡 예화·묵상을 고쳤어요.');
+        return;
+      }
+      await dbAdd('pastor_illustrations', {
+        id: uid('pil'), user_id: myId(), title: piTitle, tags: piTags, source: piSource,
+        content: piContent.slice(0, 4000), is_sample: false, created_at: piNow, updated_at: piNow
+      });
+      ui.tab = 'today'; ui.todaySub = 'pastor'; ui.pastorTab = 'illus'; ui.pastorTag = ''; ui.pastorIllusQuery = '';
+      closeSheet(); render();
+      toast('💡 ‘' + piTitle + '’ 예화를 저장했어요. 🔒 나만 보기로 보관해요.');
+      return;
+    }
+
     throw new Error('알 수 없는 입력이에요.');
   }
 
@@ -6081,6 +6996,7 @@
       promise_items: '이 주님과의 약속', gratitude_notes: '이 감사 한 줄', encouragement_notes: '이 응원 쪽지', stamp_logs: '이 도장',
       worship_items: '이 예배', church_events: '이 일정', personal_todos: '이 할 일', personal_notes: '이 메모',
       personal_calendars: '이 일정표', personal_events: '이 일정',
+      pastor_sermons: '이 설교', pastor_visitations: '이 심방 기록', pastor_illustrations: '이 예화·묵상',
       community_posts: '이 나눔 글', community_comments: '이 댓글', community_likes: '이 공감', community_reports: '이 신고'
     };
     var calm = {
@@ -6090,6 +7006,9 @@
       personal_notes: '이 메모를 지울까요? 지운 메모는 되돌릴 수 없어요.',
       personal_calendars: '이 일정표와 안에 있는 일정을 모두 지울까요? 지운 일정은 되돌릴 수 없어요.',
       personal_events: '이 일정을 지울까요? 지운 일정은 되돌릴 수 없어요.',
+      pastor_sermons: '이 설교를 지울까요? 지운 설교는 되돌릴 수 없어요.',
+      pastor_visitations: '이 심방 기록을 지울까요? 지운 기록은 되돌릴 수 없어요.',
+      pastor_illustrations: '이 예화·묵상을 지울까요? 지운 내용은 되돌릴 수 없어요.',
       community_posts: '이 글을 지울까요? 달린 댓글과 공감도 함께 지워져요.',
       community_comments: '이 댓글을 지울까요? 지운 댓글은 되돌릴 수 없어요.'
     };
@@ -6925,6 +7844,8 @@
     if (!view || !S) return;
     applyPrefs();
     setBrand();
+    // v0.2.9: 📚 목사님 전용 도구함 — 켰을 때만 PC 사이드바에 바로가기를 끼워 넣어요
+    syncPastorSideLink();
     var html;
     if (ui.tab === 'today') html = (ui.todaySub && ui.todaySub !== 'main') ? viewTodaySub() : viewToday();
     else if (ui.tab === 'word') html = viewWord();
@@ -6956,6 +7877,12 @@
     if (sideLarge) sideLarge.setAttribute('aria-pressed', Prefs.data.large_text ? 'true' : 'false');
     if (ui.tab === 'prayer') { paintTimer(); paintVoice(); }
     if (ui.tab === 'today' && ui.todaySub === 'notes') filterNoteList();
+    if (ui.tab === 'today' && ui.todaySub === 'pastor') {
+      var pTab = ui.pastorTab || 'sermons';
+      if (pTab === 'sermons') filterSermonList();
+      else if (pTab === 'visit') filterVisitList();
+      else if (pTab === 'illus') filterIllusList();
+    }
     syncStickyTop();
   }
 
@@ -7143,6 +8070,40 @@
       if (action === 'voice-download') { e.preventDefault(); voiceDownload(el.getAttribute('data-id')); return; }
       if (action === 'voice-download-draft') { e.preventDefault(); voiceDownloadDraft(); return; }
       if (action === 'voice-del') { e.preventDefault(); run(function () { return voiceDelete(el.getAttribute('data-id')); }); return; }
+      // ── v0.2.9: 📚 목사님 전용 도구함 ──
+      if (action === 'pastor-open') {
+        ui.tab = 'today';
+        ui.todaySub = 'pastor';
+        ui.pastorTab = el.getAttribute('data-ptab') || 'sermons';
+        render();
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (action === 'pastor-tab') {
+        ui.pastorTab = el.getAttribute('data-ptab') || 'sermons';
+        render();
+        window.scrollTo(0, 0);
+        return;
+      }
+      if (action === 'pastor-year') {
+        var pyNow = parseInt(ui.pastorYear || today().slice(0, 4), 10) || parseInt(today().slice(0, 4), 10);
+        var pyNext = pyNow + (Number(el.getAttribute('data-delta')) || 0);
+        if (pyNext < 1900) pyNext = 1900;
+        if (pyNext > 2200) pyNext = 2200;
+        ui.pastorYear = String(pyNext);
+        render();
+        return;
+      }
+      if (action === 'sermon-status') { ui.pastorStatus = el.getAttribute('data-status') || 'all'; render(); return; }
+      if (action === 'sermon-edit') { openSheet('pastor_sermon', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'sermon-cycle') { run(function () { return cycleSermonStatus(el.getAttribute('data-id')); }); return; }
+      if (action === 'sermon-txt') { e.preventDefault(); downloadSermonTxt(el.getAttribute('data-id')); return; }
+      if (action === 'sermon-print') { openSheet('sermon_print', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'sermon-do-print') { e.preventDefault(); try { window.print(); } catch (errP) { /* 인쇄는 브라우저 몫 */ } return; }
+      if (action === 'visit-edit') { openSheet('pastor_visit', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'visit-follow') { run(function () { return toggleVisitFollow(el.getAttribute('data-id')); }); return; }
+      if (action === 'illus-edit') { openSheet('pastor_illustration', { id: el.getAttribute('data-id') }); return; }
+      if (action === 'pastor-tag') { ui.pastorTag = el.getAttribute('data-tag') || ''; render(); return; }
       if (action === 'todo-filter') { ui.todoFilter = el.getAttribute('data-f') || 'today'; render(); return; }
       if (action === 'todo-toggle') { run(function () { return toggleTodo(el.getAttribute('data-id')); }); return; }
       if (action === 'todo-edit') { openSheet('personal_todo', { id: el.getAttribute('data-id') }); return; }
@@ -7254,6 +8215,12 @@
         if (tnE && tnC && tnC.checked) tnE.classList.toggle('is-hidden', !!t.value);
         return;
       }
+      // v0.2.9: 설교 준비·보관함 — 예배 종류로 거르기
+      if (t && t.id === 'pastor-worship-filter') {
+        ui.pastorWorship = t.value || 'all';
+        render();
+        return;
+      }
       // 주님과의 약속 담기 시트: 카테고리를 바꾸면 ‘무엇을 담을까요?’ 목록을 새로 그려요
       if (t && t.name === 'category' && t.type === 'radio' && ui.sheet === 'promise') {
         var zone = document.getElementById('promise-item-zone');
@@ -7287,6 +8254,22 @@
       if (e.target && e.target.id === 'note-search') {
         ui.noteQuery = e.target.value || '';
         filterNoteList();
+        return;
+      }
+      // v0.2.9: 설교 · 심방 · 예화 검색어를 치는 동안 바로 걸러 보여 줌
+      if (e.target && e.target.id === 'pastor-sermon-search') {
+        ui.pastorQuery = e.target.value || '';
+        filterSermonList();
+        return;
+      }
+      if (e.target && e.target.id === 'pastor-visit-search') {
+        ui.pastorVisitQuery = e.target.value || '';
+        filterVisitList();
+        return;
+      }
+      if (e.target && e.target.id === 'pastor-illus-search') {
+        ui.pastorIllusQuery = e.target.value || '';
+        filterIllusList();
         return;
       }
       var hit = ref3EventMatch(e.target, 'input');
@@ -7353,6 +8336,8 @@
       showBootError(err);
       return;
     }
+    // v0.2.9: 📚 목회자 모드 (이 기기 설정 그대로 반영)
+    S.pastor_mode = pastorModeOn();
 
     render();
     bindGlobal();
